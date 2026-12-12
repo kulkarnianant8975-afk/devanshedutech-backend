@@ -2,6 +2,7 @@ package com.devanshedutech.controller;
 
 import com.devanshedutech.model.Asset;
 import com.devanshedutech.model.Review;
+import com.devanshedutech.service.VideoPosterService;
 import com.devanshedutech.repository.AssetRepository;
 import com.devanshedutech.repository.ReviewRepository;
 import lombok.Builder;
@@ -13,6 +14,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /**
  * The student reviews shown on the public website.
@@ -57,6 +59,11 @@ public class PublicReviewController {
     @GetMapping
     public List<ReviewDTO> list() {
         List<ReviewDTO> out = new ArrayList<>();
+        List<Asset> library = assets.findAll();
+        Map<String, Asset> activeUploads = library.stream()
+                .filter(Asset::isActive)
+                .filter(VideoPosterService::isUploadedVideo)
+                .collect(java.util.stream.Collectors.toMap(Asset::getUrl, a -> a, (first, second) -> first));
 
         for (Review r : reviews.findByPublishedTrueOrderBySortOrderAscCreatedAtDesc()) {
             out.add(ReviewDTO.builder()
@@ -64,7 +71,7 @@ public class PublicReviewController {
                     .name(r.getStudentName())
                     .course(r.getCourseName())
                     .text(r.getReviewText())
-                    .imageUrl(r.getImageUrl())
+                    .imageUrl(reviewImage(r, activeUploads))
                     .videoUrl(r.getVideoUrl())
                     .rating(r.getRating())
                     .build());
@@ -72,7 +79,7 @@ public class PublicReviewController {
 
         // The older path. A video marked for the website in the Media Library still shows, as a
         // review with no words — which is what it always was.
-        assets.findAll().stream()
+        library.stream()
                 .filter(Asset::isShowOnWebsite)
                 .filter(Asset::isActive)
                 .filter(a -> "VIDEO".equals(a.getType()))
@@ -84,9 +91,33 @@ public class PublicReviewController {
                 .forEach(a -> out.add(ReviewDTO.builder()
                         .id(a.getId())
                         .name(a.getName())
-                        .videoUrl("/api/assets/" + a.getId() + "/download")
+                        .imageUrl(a.getCoverUrl() != null ? a.getCoverUrl()
+                                : VideoPosterService.isUploadedVideo(a) ? VideoPosterService.posterUrl(a.getId()) : null)
+                        .videoUrl(publicVideoUrl(a))
                         .build()));
 
         return out;
+    }
+
+    private static String reviewImage(Review review, Map<String, Asset> activeUploads) {
+        if (review.getImageUrl() != null && !review.getImageUrl().isBlank()) return review.getImageUrl();
+        String url = review.getVideoUrl();
+        Asset selectedVideo = activeUploads.get(url);
+        if (selectedVideo != null && selectedVideo.getCoverUrl() != null && !selectedVideo.getCoverUrl().isBlank()) {
+            return selectedVideo.getCoverUrl();
+        }
+        if (url != null) {
+            var matcher = java.util.regex.Pattern.compile("^/api/assets/([a-fA-F0-9-]{36})/download$").matcher(url);
+            if (matcher.matches()) return VideoPosterService.posterUrl(matcher.group(1));
+        }
+        return null;
+    }
+
+    private static String publicVideoUrl(Asset asset) {
+        String url = asset.getUrl();
+        // A Drive/YouTube URL is hosted elsewhere; this application has no file to download.
+        // Keep it intact so the browser can choose that provider's player.
+        if (url != null && (url.startsWith("https://") || url.startsWith("http://"))) return url;
+        return "/api/assets/" + asset.getId() + "/download";
     }
 }

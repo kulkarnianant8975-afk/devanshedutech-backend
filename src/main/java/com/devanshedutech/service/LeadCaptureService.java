@@ -43,6 +43,8 @@ public class LeadCaptureService {
     private final LeadRepository leadRepository;
     private final LeadLifecycleService lifecycle;
     private final DutyRosterService roster;
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.springframework.context.ApplicationEventPublisher events;
 
     public LeadCaptureService(LeadRepository leadRepository, LeadLifecycleService lifecycle,
                               DutyRosterService roster) {
@@ -114,6 +116,9 @@ public class LeadCaptureService {
                                     : ". Nobody was on duty, so it is unassigned and needs picking up."),
                 LeadLifecycleService.Actor.system());
 
+        if (Boolean.TRUE.equals(request.getWhatsappConsent()) && events != null) {
+            events.publishEvent(new LeadWelcomeService.OptedInLead(saved.getId()));
+        }
         return new Captured(saved, false);
     }
 

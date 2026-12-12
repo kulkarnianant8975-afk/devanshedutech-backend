@@ -62,17 +62,16 @@ class AccessServiceTest {
     }
 
     @Test
-    @DisplayName("an unresolvable account is restricted to a sentinel, never opened up")
-    void unresolvedUserIsRestrictedNotOpened() {
-        // The email resolves to no row. Falling back to null here would silently expose the
-        // entire pipeline, so the filter must be an id that matches nothing instead.
+    @DisplayName("an unresolvable account is refused even when its email has a configured role")
+    void unresolvedUserIsRefused() {
+        // A configured role cannot grant access to an account that no longer exists.
         when(users.findByEmailIgnoreCase(anyString())).thenReturn(Optional.empty());
         AccessService pinned = new AccessService(users,
                 new AdminRegistry("", "", "", "ghost@x.com", ""));
 
-        String filter = pinned.ownerFilter(authFor("ghost@x.com"));
-        assertNotNull(filter);
-        assertNotEquals("", filter);
+        ResponseStatusException error = assertThrows(ResponseStatusException.class,
+                () -> pinned.ownerFilter(authFor("ghost@x.com")));
+        assertEquals(403, error.getStatusCode().value());
     }
 
     @Test

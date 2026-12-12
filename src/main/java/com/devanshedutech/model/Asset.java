@@ -45,6 +45,10 @@ public class Asset {
     @Column(nullable = false, length = 1000)
     private String url;
 
+    /** Optional preview photograph for a video, separate from its playable address. */
+    @Column(name = "cover_url", length = 1000)
+    private String coverUrl;
+
     /** Set when the asset is specific to one course rather than general. */
     @Column(name = "course_id")
     private String courseId;
@@ -86,6 +90,9 @@ public class Asset {
      */
     @Column(name = "size_bytes")
     private Long sizeBytes;
+
+    /** MIME type of uploaded files; null for legacy assets. */
+    private String contentType;
 
     /**
      * Whether opening it is recorded against the lead. Only meaningful for links this

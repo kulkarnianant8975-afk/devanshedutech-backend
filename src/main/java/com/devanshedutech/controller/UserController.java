@@ -18,6 +18,8 @@ import com.devanshedutech.repository.UserRepository;
 import com.devanshedutech.security.AccessService;
 import com.devanshedutech.security.AdminRegistry;
 import com.devanshedutech.security.RolePermissions;
+import com.devanshedutech.security.PasswordPolicy;
+import com.devanshedutech.security.SessionRevocationService;
 import com.devanshedutech.service.AuditService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -54,19 +56,22 @@ public class UserController {
     private final AuditService audit;
     private final AdminRegistry registry;
     private final PasswordEncoder passwordEncoder;
+    private final SessionRevocationService sessionRevocation;
 
     public UserController(UserRepository userRepository,
                           AuditLogRepository auditLogRepository,
                           AccessService access,
                           AuditService audit,
                           AdminRegistry registry,
-                          PasswordEncoder passwordEncoder) {
+                          PasswordEncoder passwordEncoder,
+                          SessionRevocationService sessionRevocation) {
         this.userRepository = userRepository;
         this.auditLogRepository = auditLogRepository;
         this.access = access;
         this.audit = audit;
         this.registry = registry;
         this.passwordEncoder = passwordEncoder;
+        this.sessionRevocation = sessionRevocation;
     }
 
     // ------------------------------------------------------------------
@@ -135,7 +140,13 @@ public class UserController {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN,
                     "You cannot create a " + target.getLabel() + " account.");
         }
-        String email = request.getEmail().trim().toLowerCase();
+        String email = request.getEmail().trim().toLowerCase(java.util.Locale.ROOT);
+        Role effectiveTarget = registry.resolve(email, target.name());
+        if (!RolePermissions.canGrant(actorRole, effectiveTarget)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                    "You cannot create an account with that configured role.");
+        }
+        PasswordPolicy.requireNewPassword(request.getPassword());
         if (userRepository.findByEmailIgnoreCase(email).isPresent()) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "An account already exists for " + email + ".");
@@ -208,7 +219,7 @@ public class UserController {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN,
                     "You cannot grant the " + newRole.getLabel() + " role.");
         }
-        Role previous = target.role();
+        Role previous = registry.resolve(target.getEmail(), target.getRole());
         if (previous.atLeast(Role.ADMIN) && !newRole.atLeast(Role.ADMIN)) {
             requireAnotherAdminRemains(target);
         }
@@ -242,7 +253,7 @@ public class UserController {
                     "You cannot deactivate your own account.");
         }
         requireOutranks(access.roleOf(auth), target, actor, activate ? "reactivate" : "deactivate");
-        if (!activate && target.role().atLeast(Role.ADMIN)) {
+        if (!activate && registry.resolve(target.getEmail(), target.getRole()).atLeast(Role.ADMIN)) {
             requireAnotherAdminRemains(target);
         }
 
@@ -267,8 +278,11 @@ public class UserController {
         User target = find(id);
         requireOutranks(access.roleOf(auth), target, actor, "reset the password of");
 
+        PasswordPolicy.requireNewPassword(request.getPassword());
         target.setPassword(passwordEncoder.encode(request.getPassword()));
         userRepository.save(target);
+
+        sessionRevocation.revoke(target.getEmail());
 
         // The new password is never written to the audit trail or the application log.
         audit.record(actor, AuditService.PASSWORD_RESET, "USER", target.getId(),
@@ -288,9 +302,10 @@ public class UserController {
     /** Nobody may act on an account at or above their own level, except on themselves. */
     private void requireOutranks(Role actorRole, User target, User actor, String verb) {
         if (target.getId().equals(actor.getId())) return;
-        if (!actorRole.outranks(target.role())) {
+        Role effectiveTarget = registry.resolve(target.getEmail(), target.getRole());
+        if (!actorRole.outranks(effectiveTarget)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN,
-                    "You cannot " + verb + " an account at the " + target.role().getLabel() + " level.");
+                    "You cannot " + verb + " an account at the " + effectiveTarget.getLabel() + " level.");
         }
     }
 

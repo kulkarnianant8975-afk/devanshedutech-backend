@@ -27,10 +27,12 @@ public class GeminiClient {
      * a connect error — puts the request URL into the exception message, so a key in the URL can
      * be echoed to a caller by any handler that logs or returns that message.
      */
-    private static final String URL =
-            "https://generativelanguage.googleapis.com/v1/models/gemini-2.5-flash:generateContent";
+    @Value("${spring.gemini.model:gemini-2.5-flash}")
+    private String model = "gemini-2.5-flash";
 
-    private final RestTemplate restTemplate = new RestTemplate();
+    private final RestTemplate restTemplate = new org.springframework.boot.restclient.RestTemplateBuilder()
+            .connectTimeout(java.time.Duration.ofSeconds(5))
+            .readTimeout(java.time.Duration.ofSeconds(25)).build();
 
     @Value("${spring.gemini.api-key:}")
     private String apiKey;
@@ -91,7 +93,7 @@ public class GeminiClient {
         try {
             @SuppressWarnings("unchecked")
             Map<String, Object> response =
-                    restTemplate.postForObject(URL, new HttpEntity<>(body, headers), Map.class);
+                    restTemplate.postForObject("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent", new HttpEntity<>(body, headers), Map.class);
             String text = firstText(response);
             if (text == null || text.isBlank()) {
                 // A candidate blocked by the safety filter comes back with a finishReason and no

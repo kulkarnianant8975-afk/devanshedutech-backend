@@ -77,7 +77,7 @@ public class AccessService {
      */
     public Role roleOf(Authentication auth) {
         Optional<User> user = userOf(auth);
-        if (user.isPresent() && !user.get().isActive()) {
+        if (user.isEmpty() || !user.get().isActive()) {
             return Role.NONE;
         }
         String email = emailOf(auth);

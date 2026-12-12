@@ -188,4 +188,40 @@ class LeadCaptureServiceTest {
         assertFalse(result.duplicate());
         assertNotEquals("ancient", result.lead().getId());
     }
+    @Test
+    void onlyExplicitWhatsappConsentPublishesWelcomeEvent() {
+        var events = mock(org.springframework.context.ApplicationEventPublisher.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(capture, "events", events);
+        LeadRequest optedIn = request();
+        optedIn.setWhatsappConsent(true);
+        Lead saved = capture.capture(optedIn, LeadSource.WEBSITE_FORM).lead();
+        verify(events).publishEvent(new LeadWelcomeService.OptedInLead(saved.getId()));
+    }
+
+    @Test
+    void absentOrDeclinedConsentNeverQueuesAWelcome() {
+        var events = mock(org.springframework.context.ApplicationEventPublisher.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(capture, "events", events);
+        capture.capture(request(), LeadSource.WEBSITE_FORM);
+        LeadRequest declined = request();
+        declined.setWhatsappConsent(false);
+        capture.capture(declined, LeadSource.WEBSITE_FORM);
+        verifyNoInteractions(events);
+    }
+
+    @Test
+    void duplicateEnquiryDoesNotPublishASecondWelcomeEvenWithConsent() {
+        var events = mock(org.springframework.context.ApplicationEventPublisher.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(capture, "events", events);
+        Lead existing = Lead.builder().id("existing").fullName("Rohit Deshmukh")
+                .mobileNumber("9876543210").phoneNormalized("9876543210")
+                .stage(Stage.CONTACTED).createdAt(LocalDateTime.now().minusDays(1))
+                .optedOut(false).updatesOnly(false).callAttempts(1).build();
+        when(leads.findByPhoneNormalized("9876543210")).thenReturn(List.of(existing));
+        LeadRequest repeat = request();
+        repeat.setWhatsappConsent(true);
+        assertTrue(capture.capture(repeat, LeadSource.WEBSITE_FORM).duplicate());
+        verifyNoInteractions(events);
+    }
+
 }

@@ -78,9 +78,9 @@ class SendFallbackTest {
         // The provider is the active channel: configured, claiming it can send, and lapsed.
         WhatsAppSender sender = new WhatsAppSender(
                 new com.devanshedutech.channel.MetaCloudChannel(
-                        new org.springframework.boot.web.client.RestTemplateBuilder()),
+                        new org.springframework.boot.restclient.RestTemplateBuilder()),
                 new com.devanshedutech.channel.AiSensyChannel(
-                        new org.springframework.boot.web.client.RestTemplateBuilder()),
+                        new org.springframework.boot.restclient.RestTemplateBuilder()),
                 new ManualWhatsAppChannel()) {
             private final WhatsAppChannel lapsed = new LapsedProvider();
             @Override public WhatsAppChannel active() { return lapsed; }

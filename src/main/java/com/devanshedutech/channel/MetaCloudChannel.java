@@ -2,7 +2,7 @@ package com.devanshedutech.channel;
 
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.boot.restclient.RestTemplateBuilder;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -88,7 +88,7 @@ public class MetaCloudChannel implements WhatsAppChannel {
                     @Override public boolean hasError(org.springframework.http.client.ClientHttpResponse r) {
                         return false;
                     }
-                    @Override public void handleError(org.springframework.http.client.ClientHttpResponse r) {
+                    @Override public void handleError(java.net.URI uri, org.springframework.http.HttpMethod method, org.springframework.http.client.ClientHttpResponse r) {
                         // Never called: nothing is treated as an error at this layer.
                     }
                 })

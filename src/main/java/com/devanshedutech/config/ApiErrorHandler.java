@@ -88,8 +88,8 @@ public class ApiErrorHandler {
         log.warn("Upload refused on {} — larger than the server accepts", request.getRequestURI());
         return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE)
                 .body(body(413, "Payload Too Large",
-                        "That file is too large for the server to accept. Videos can be up to "
-                        + "200 MB — for anything bigger, put it on YouTube or Drive and add it "
+                        "That file is too large for the server to accept. Videos and photos can be up to "
+                        + "500 MB — for anything bigger, put it on YouTube or Drive and add it "
                         + "as a link instead.", request));
     }
 

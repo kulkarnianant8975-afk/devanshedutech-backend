@@ -19,7 +19,7 @@ public class UserDTOs {
     public static class CreateUserRequest {
         @NotBlank @Email
         private String email;
-        @NotBlank @Size(min = 8, message = "Password must be at least 8 characters.")
+        @NotBlank @Size(min = 8, max = 72, message = "Password must contain 8 to 72 characters (at most 72 UTF-8 bytes).")
         private String password;
         @NotBlank
         private String displayName;
@@ -47,7 +47,7 @@ public class UserDTOs {
 
     @Data @Builder @NoArgsConstructor @AllArgsConstructor
     public static class PasswordResetRequest {
-        @NotBlank @Size(min = 8, message = "Password must be at least 8 characters.")
+        @NotBlank @Size(min = 8, max = 72, message = "Password must contain 8 to 72 characters (at most 72 UTF-8 bytes).")
         private String password;
     }
 

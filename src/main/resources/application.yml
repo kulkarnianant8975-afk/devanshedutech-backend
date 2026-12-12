@@ -1,4 +1,7 @@
 spring:
+  jackson:
+    # Preserve the existing API wire format while using Jackson 3.
+    use-jackson2-defaults: true
   session:
     # Sessions live in PostgreSQL, so a deploy no longer signs everybody out. In memory they die
     # with the process, and a deploy is exactly that — which is why counsellors were being
@@ -30,6 +33,7 @@ spring:
     # degrades cleanly when the key is missing — but a placeholder with no default fails
     # placeholder resolution at startup, so the whole application refused to boot without it.
     api-key: ${GEMINI_API_KEY:}
+    model: ${GEMINI_MODEL:gemini-2.5-flash}
 
   jpa:
     database-platform: org.hibernate.dialect.PostgreSQLDialect
@@ -39,8 +43,6 @@ spring:
     show-sql: false
     properties:
       hibernate:
-        temp:
-          use_jdbc_metadata_defaults: false
         format_sql: false
         jdbc:
           lob:
@@ -48,18 +50,11 @@ spring:
 
   servlet:
     multipart:
-      # Deliberately ABOVE every per-type limit in AssetController, not equal to the largest.
-      #
-      # That controller can explain a refusal — it names the size, the limit, whose limit it is
-      # and what to do instead. This one cannot: exceeding it throws inside the dispatcher before
-      # any controller runs, and the counsellor gets a bare "something went wrong". On
-      # 2026-08-21 a 126 MB video hit exactly that, because the media library offers 200 MB
-      # videos while this still said 100.
-      #
-      # So the rule is: whichever limit is lower does the talking. Keeping this one higher means
-      # that is always the controller. Raise it whenever a per-type limit goes up.
-      max-file-size: 210MB
-      max-request-size: 220MB
+      # Leave room for the multipart envelope above the 500 MB application limit.
+      # Spool to disk so large uploads do not occupy the Java heap.
+      file-size-threshold: 0
+      max-file-size: 501MB
+      max-request-size: 510MB
 
   security:
     oauth2:
@@ -162,6 +157,7 @@ app:
     public-base-url: ${PUBLIC_BASE_URL:}
 
     whatsapp:
+      welcome-enabled: ${WHATSAPP_WELCOME_ENABLED:true}
       # The institute's number, digits only with country code.
       number: ${WHATSAPP_NUMBER:917972217407}
       # Which channel sends: auto, meta, aisensy or manual.

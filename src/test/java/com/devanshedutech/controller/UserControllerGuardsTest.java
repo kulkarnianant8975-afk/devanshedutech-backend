@@ -8,6 +8,7 @@ import com.devanshedutech.repository.AuditLogRepository;
 import com.devanshedutech.repository.UserRepository;
 import com.devanshedutech.security.AccessService;
 import com.devanshedutech.security.AdminRegistry;
+import com.devanshedutech.security.SessionRevocationService;
 import com.devanshedutech.service.AuditService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -38,6 +39,7 @@ class UserControllerGuardsTest {
     private Authentication auth;
 
     private User actor;
+    private SessionRevocationService revocation;
 
     @BeforeEach
     void setUp() {
@@ -49,8 +51,9 @@ class UserControllerGuardsTest {
         PasswordEncoder encoder = mock(PasswordEncoder.class);
         when(encoder.encode(any())).thenReturn("hashed");
 
+        revocation = mock(SessionRevocationService.class);
         controller = new UserController(users, auditRepo, access, audit,
-                new AdminRegistry("", "", "", "", ""), encoder);
+                new AdminRegistry("", "", "", "", ""), encoder, revocation);
 
         actor = user("actor", "admin@x.com", Role.ADMIN);
         when(access.requireUser(any())).thenReturn(actor);
@@ -187,6 +190,54 @@ class UserControllerGuardsTest {
         ResponseStatusException e = assertThrows(ResponseStatusException.class, () ->
                 controller.changeRole("t7", new RoleChangeRequest(null, null), auth, null));
         assertEquals(400, e.getStatusCode().value());
+        verify(users, never()).save(any());
+    }
+
+    private UserController withPinnedOwner() {
+        return new UserController(users, mock(AuditLogRepository.class), access, audit,
+                new AdminRegistry("owner@x.com", "", "", "", ""), mock(PasswordEncoder.class), revocation);
+    }
+
+    @Test void cannotCreateAPinnedOwnerAsASeeminglyJuniorAccount() {
+        var request = com.devanshedutech.dto.UserDTOs.CreateUserRequest.builder()
+                .email("owner@x.com").password("password123").displayName("Owner")
+                .role(Role.SALES_EXECUTIVE).build();
+        var error = assertThrows(ResponseStatusException.class,
+                () -> withPinnedOwner().create(request, auth, null));
+        assertEquals(403, error.getStatusCode().value());
+        verify(users, never()).save(any());
+    }
+
+    @Test void storedJuniorRoleCannotAllowResettingAPinnedOwnersPassword() {
+        User target = user("owner", "owner@x.com", Role.NONE);
+        when(users.findById("owner")).thenReturn(Optional.of(target));
+        var request = com.devanshedutech.dto.UserDTOs.PasswordResetRequest.builder().password("password123").build();
+        var error = assertThrows(ResponseStatusException.class,
+                () -> withPinnedOwner().resetPassword("owner", request, auth, null));
+        assertEquals(403, error.getStatusCode().value());
+        verify(users, never()).save(any());
+        verifyNoInteractions(revocation);
+    }
+
+    @Test void resettingAJuniorsPasswordRevokesAllTheirSessions() {
+        User target = user("junior", "junior@x.com", Role.SALES_EXECUTIVE);
+        when(users.findById("junior")).thenReturn(Optional.of(target));
+        var request = com.devanshedutech.dto.UserDTOs.PasswordResetRequest.builder().password("password123").build();
+        controller.resetPassword("junior", request, auth, null);
+        verify(revocation).revoke("junior@x.com");
+    }
+
+    @Test void creatingOrResettingAnOverlongUtf8PasswordIsRejected() {
+        var create = com.devanshedutech.dto.UserDTOs.CreateUserRequest.builder()
+                .email("junior@x.com").password("अ".repeat(25)).displayName("Junior")
+                .role(Role.SALES_EXECUTIVE).build();
+        var error = assertThrows(ResponseStatusException.class, () -> controller.create(create, auth, null));
+        assertEquals(400, error.getStatusCode().value());
+        User target = user("junior", "junior@x.com", Role.SALES_EXECUTIVE);
+        when(users.findById("junior")).thenReturn(Optional.of(target));
+        var reset = com.devanshedutech.dto.UserDTOs.PasswordResetRequest.builder().password("अ".repeat(25)).build();
+        assertEquals(400, assertThrows(ResponseStatusException.class,
+                () -> controller.resetPassword("junior", reset, auth, null)).getStatusCode().value());
         verify(users, never()).save(any());
     }
 }

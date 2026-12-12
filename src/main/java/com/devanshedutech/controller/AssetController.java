@@ -39,19 +39,10 @@ import java.util.UUID;
 @RequestMapping("/api/assets")
 public class AssetController {
 
-    /**
-     * WhatsApp's own limits, not ours.
-     *
-     * <p>Meta rejects anything larger outright, so accepting a bigger file would only mean
-     * storing something that can never be sent. A counsellor discovering that at the moment they
-     * try to send it — rather than at the moment they upload it — is the failure worth avoiding.</p>
-     *
-     * <p>Sixteen megabytes is roughly a minute of decent 720p. Anything longer has to be a link,
-     * and that is a property of WhatsApp rather than a decision made here.</p>
-     */
+    /** Hosting limits. WhatsApp inline limits are applied separately at send time. */
     private static final Map<String, Long> LIMITS = Map.of(
-            "VIDEO", 200L * 1024 * 1024,
-            "IMAGE",   5L * 1024 * 1024,
+            "VIDEO", 500L * 1024 * 1024,
+            "IMAGE", 500L * 1024 * 1024,
             "PDF",   100L * 1024 * 1024);
 
     /**
@@ -71,7 +62,7 @@ public class AssetController {
      * <p>Meta's limit, and not one that can be worked around. A larger file is still perfectly
      * useful — it is hosted here and sent as a link the student taps, which streams from this
      * server. The only difference is whether it appears as a video bubble in the chat or as a
-     * link, and a two-hundred megabyte film was never going to be a bubble.</p>
+     * link, and a five-hundred megabyte film was never going to be a bubble.</p>
      */
     public static final long WHATSAPP_INLINE_VIDEO = 16L * 1024 * 1024;
 
@@ -120,6 +111,7 @@ public class AssetController {
         private String name;
         private String type;
         private String url;
+        private String coverUrl;
         private String courseId;
         private Boolean tracked;
         private Boolean active;
@@ -145,6 +137,7 @@ public class AssetController {
                 .name(name)
                 .type(type)
                 .url(url)
+                .coverUrl(coverUrl(request.getCoverUrl()))
                 .courseId(blankToNull(request.getCourseId()))
                 // Only links this application serves can be observed being opened. Claiming to
                 // track a YouTube URL would put a number on the screen that means nothing.
@@ -166,6 +159,7 @@ public class AssetController {
         if (request.getName() != null) asset.setName(trimmed(request.getName(), "A name is required."));
         if (request.getType() != null) asset.setType(type(request.getType()));
         if (request.getUrl() != null) asset.setUrl(trimmed(request.getUrl(), "A link is required."));
+        if (request.getCoverUrl() != null) asset.setCoverUrl(coverUrl(request.getCoverUrl()));
         if (request.getCourseId() != null) asset.setCourseId(blankToNull(request.getCourseId()));
         if (request.getTracked() != null) {
             asset.setTracked(request.getTracked() && asset.getUrl().startsWith("/"));
@@ -212,22 +206,21 @@ public class AssetController {
         long limit = LIMITS.get(type);
         if (file.getSize() > limit) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "That is " + human(file.getSize()) + ". WhatsApp refuses any " + type.toLowerCase(Locale.ROOT)
-                    + " over " + human(limit) + " — this is Meta's limit, not ours, so a larger file "
-                    + "could be stored but never sent. "
-                    + ("VIDEO".equals(type)
-                        ? "Either shorten it, export it smaller, or put it on YouTube and add the link."
-                        : "Compress it and try again."));
+                    "That file is " + human(file.getSize()) + ". The upload limit for "
+                    + type.toLowerCase(Locale.ROOT) + " is " + human(limit) + ".");
         }
 
         String contentType = file.getContentType() == null ? "" : file.getContentType().toLowerCase(Locale.ROOT);
         List<String> allowed = ACCEPTS.get(type);
-        if (allowed != null && allowed.stream().noneMatch(contentType::startsWith)) {
+        if (allowed != null && !allowed.contains(contentType)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "WhatsApp only accepts " + String.join(" or ", allowed) + " for a "
                     + type.toLowerCase(Locale.ROOT) + ". That file is " + (contentType.isEmpty() ? "of an unknown type" : contentType) + ".");
         }
 
+        MediaFileValidation.validate(file, contentType);
+        name = trimmed(name, "Give it a name a counsellor will recognise.");
+        if (name.length() > 255) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Use a name of at most 255 characters.");
         String id = UUID.randomUUID().toString();
         String extension = "VIDEO".equals(type) ? ".mp4" : "IMAGE".equals(type) ? ".jpg" : ".pdf";
 
@@ -247,6 +240,7 @@ public class AssetController {
                     .courseId(blankToNull(courseId))
                     .sizeLabel(human(file.getSize()))
                     .sizeBytes(file.getSize())
+                    .contentType(contentType)
                     .tracked(true)
                     .active(true)
                     .build();
@@ -290,6 +284,7 @@ public class AssetController {
         MediaType contentType = "VIDEO".equals(asset.getType()) ? MediaType.parseMediaType("video/mp4")
                               : "IMAGE".equals(asset.getType()) ? MediaType.IMAGE_JPEG
                               : MediaType.APPLICATION_PDF;
+        if (asset.getContentType() != null) contentType = MediaType.parseMediaType(asset.getContentType());
         String filename = asset.getName().replaceAll("[^A-Za-z0-9.-]+", "_") + extension;
 
         java.nio.file.Path onDisk = java.nio.file.Paths.get(mediaDir).resolve(id + extension);
@@ -298,6 +293,7 @@ public class AssetController {
                     .contentType(contentType)
                     .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"" + filename + "\"")
                     .header(HttpHeaders.CACHE_CONTROL, "public, max-age=86400")
+                    .header("X-Content-Type-Options", "nosniff")
                     .body(new org.springframework.core.io.FileSystemResource(onDisk));
         }
 
@@ -312,6 +308,7 @@ public class AssetController {
                 .contentType(contentType)
                 .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"" + filename + "\"")
                 .header(HttpHeaders.CACHE_CONTROL, "public, max-age=86400")
+                    .header("X-Content-Type-Options", "nosniff")
                 .body(new ByteArrayResource(out.toByteArray()));
     }
 
@@ -359,6 +356,27 @@ public class AssetController {
         String t = s == null ? "" : s.trim();
         if (t.isEmpty()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, message);
         return t;
+    }
+
+    /** Only web images and this application's file endpoints can be stored as covers. */
+    private String coverUrl(String raw) {
+        String value = blankToNull(raw);
+        if (value == null) return null;
+        if (value.length() > 1000 || value.indexOf('\\') >= 0 || value.chars().anyMatch(Character::isISOControl)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Use a valid cover photo address of at most 1000 characters.");
+        }
+        try {
+            java.net.URI uri = new java.net.URI(value);
+            boolean internal = value.startsWith("/api/") && uri.getScheme() == null
+                    && uri.getRawAuthority() == null && uri.normalize().getPath().startsWith("/api/");
+            boolean external = ("https".equalsIgnoreCase(uri.getScheme()) || "http".equalsIgnoreCase(uri.getScheme()))
+                    && uri.getHost() != null && uri.getRawUserInfo() == null;
+            if (internal || external) return value;
+        } catch (java.net.URISyntaxException ignored) {
+            // Rejected below with a user-facing explanation.
+        }
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                "Use an https:// or http:// cover photo address, or an uploaded /api/ image.");
     }
 
     private String blankToNull(String s) {

@@ -62,6 +62,7 @@ public class MessageController {
         try {
             capture.capture(LeadRequest.builder()
                     .fullName(request.getFullName())
+                    .whatsappConsent(request.getWhatsappConsent())
                     .email(request.getEmail())
                     .mobileNumber(request.getMobile())
                     .notes(request.getMessage())

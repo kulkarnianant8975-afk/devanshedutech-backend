@@ -27,6 +27,7 @@ public class LeadDTOs {
      */
     @Data @Builder @NoArgsConstructor @AllArgsConstructor
     public static class LeadRequest {
+        private Boolean whatsappConsent;
         private String fullName;
         private String email;
         private String mobileNumber;

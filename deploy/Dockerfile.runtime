@@ -1,0 +1,13 @@
+# Package the artifact already verified by Maven; build this directory with app.jar present.
+FROM eclipse-temurin:17-jre-jammy
+WORKDIR /app
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg wget \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --system --gid 999 app \
+    && useradd --system --uid 999 --gid app --home /app app \
+    && mkdir -p /var/lib/devansh/media \
+    && chown -R app:app /var/lib/devansh
+COPY --chown=app:app app.jar /app/app.jar
+USER app
+EXPOSE 8080
+ENTRYPOINT ["java", "-jar", "/app/app.jar"]

@@ -38,6 +38,7 @@ class InboundWhatsAppServiceTest {
     private WhatsAppSender sender;
     private WhatsAppChannel channel;
     private InboundWhatsAppService service;
+    private WhatsAppAiReplyService aiReplies;
 
     private Map<String, InboundMessage> seen;
 
@@ -76,8 +77,9 @@ class InboundWhatsAppServiceTest {
                     .notes(r.getNotes()).optedOut(false).build(), false);
         });
 
+        aiReplies = mock(WhatsAppAiReplyService.class);
         service = new InboundWhatsAppService(inbound, leads, capture, lifecycle, packs, courseMatcher,
-                courses, sender);
+                courses, sender, aiReplies);
         ReflectionTestUtils.setField(service, "autoReplyEnabled", true);
     }
 
@@ -234,6 +236,36 @@ class InboundWhatsAppServiceTest {
 
         service.handle(new InboundWhatsAppService.Incoming("wamid.6", "919876543210", "Rohit", "yes 6pm works", null));
 
+        verify(packs, never()).send(any(), anyString(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("a plain hello gets the menu and nothing from the AI")
+    void helloGetsOnlyTheIntroduction() {
+        service.handle(new InboundWhatsAppService.Incoming("wamid.ai1", "919876543210", "Rohit", "hi", null));
+        verify(aiReplies, never()).replyLater(any(), any());
+    }
+
+    @Test
+    @DisplayName("an opening question gets the introduction and an AI answer")
+    void anOpeningQuestionIsAnswered() {
+        service.handle(new InboundWhatsAppService.Incoming("wamid.ai2", "919876543210", "Rohit",
+                "what is the fee for java course?", null));
+        verify(aiReplies).replyLater(any(), eq("what is the fee for java course?"));
+    }
+
+    @Test
+    @DisplayName("something typed mid-conversation goes to the AI, which decides whether to answer")
+    void typedMessagesMidConversationGoToTheAi() {
+        Lead talking = Lead.builder().id("l1").fullName("Rohit")
+                .lastInboundAt(LocalDateTime.now().minusMinutes(20))
+                .createdAt(LocalDateTime.now().minusDays(1)).optedOut(false).build();
+        when(leads.findByPhoneNormalized("9876543210")).thenReturn(List.of(talking));
+
+        service.handle(new InboundWhatsAppService.Incoming("wamid.ai3", "919876543210", "Rohit",
+                "is there a weekend batch", null));
+
+        verify(aiReplies).replyLater("l1", "is there a weekend batch");
         verify(packs, never()).send(any(), anyString(), any(), any(), any());
     }
 

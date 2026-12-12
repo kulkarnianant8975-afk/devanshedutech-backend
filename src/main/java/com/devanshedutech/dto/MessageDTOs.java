@@ -9,6 +9,7 @@ import java.time.LocalDateTime;
 public class MessageDTOs {
     @Data @Builder @NoArgsConstructor @AllArgsConstructor
     public static class MessageRequest {
+        private Boolean whatsappConsent;
         private String fullName;
         private String email;
         private String mobile;

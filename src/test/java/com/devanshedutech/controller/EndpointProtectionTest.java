@@ -51,7 +51,9 @@ class EndpointProtectionTest {
             // It authenticates instead with an HMAC signature over the raw body, checked against
             // the app secret before anything is read — a stronger guarantee than a role check,
             // since it proves who sent the request rather than who was logged in.
-            "WhatsAppWebhookController#receive"
+            "WhatsAppWebhookController#receive",
+            // Compatibility refusal only: always returns 503, takes no payment and changes no state.
+            "PaidDemoAvailabilityController#checkout"
     );
 
     private static final List<Class<? extends Annotation>> MUTATING = List.of(

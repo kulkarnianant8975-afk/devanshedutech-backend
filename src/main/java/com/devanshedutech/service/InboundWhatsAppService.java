@@ -73,6 +73,7 @@ public class InboundWhatsAppService {
     private final CourseMatcher courseMatcher;
     private final com.devanshedutech.repository.CourseRepository courses;
     private final com.devanshedutech.channel.WhatsAppSender sender;
+    private final WhatsAppAiReplyService aiReplies;
 
     @Value("${app.crm.whatsapp.auto-reply:true}")
     private boolean autoReplyEnabled;
@@ -81,7 +82,8 @@ public class InboundWhatsAppService {
                                   LeadCaptureService capture, LeadLifecycleService lifecycle,
                                   SendPackService packs, CourseMatcher courseMatcher,
                                   com.devanshedutech.repository.CourseRepository courses,
-                                  com.devanshedutech.channel.WhatsAppSender sender) {
+                                  com.devanshedutech.channel.WhatsAppSender sender,
+                                  WhatsAppAiReplyService aiReplies) {
         this.inbound = inbound;
         this.leads = leads;
         this.capture = capture;
@@ -90,6 +92,7 @@ public class InboundWhatsAppService {
         this.courseMatcher = courseMatcher;
         this.courses = courses;
         this.sender = sender;
+        this.aiReplies = aiReplies;
     }
 
     /** One message, already pulled out of Meta's envelope. */
@@ -201,6 +204,15 @@ public class InboundWhatsAppService {
             sendPack(lead, COURSE_CHOSEN_PACK);
         } else if (shouldAutoReply(lead, firstOfConversation)) {
             autoReply(lead);
+            // "Hi" gets the menu. "What is the fee for Java?" gets the menu and an answer, rather
+            // than a list that ignores what they asked.
+            if (!message.isSelection() && WhatsAppAiReplyService.isQuestion(message.text())) {
+                aiReplies.replyLater(lead.getId(), message.text());
+            }
+        } else if (!message.isSelection()) {
+            // Mid-conversation, something typed rather than tapped: a question the menus cannot
+            // answer. The AI answers unless a counsellor is already talking to them.
+            aiReplies.replyLater(lead.getId(), message.text());
         }
         return Optional.of(lead);
     }

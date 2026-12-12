@@ -65,7 +65,7 @@ class SendPackServiceTest {
 
         // No API key, so the manual hand-off is active — the same path an institute runs on
         // before connecting a provider.
-        AiSensyChannel provider = new AiSensyChannel(new org.springframework.boot.web.client.RestTemplateBuilder());
+        AiSensyChannel provider = new AiSensyChannel(new org.springframework.boot.restclient.RestTemplateBuilder());
         org.springframework.test.util.ReflectionTestUtils.setField(provider, "apiKey", "");
         WhatsAppSender sender = new WhatsAppSender(noMeta(), provider, new ManualWhatsAppChannel());
         org.springframework.test.util.ReflectionTestUtils.setField(sender, "publicBaseUrl", "");
@@ -252,6 +252,35 @@ class SendPackServiceTest {
 
     /** A Cloud API channel with no credentials, so these tests exercise the other channels. */
     private static MetaCloudChannel noMeta() {
-        return new MetaCloudChannel(new org.springframework.boot.web.client.RestTemplateBuilder());
+        return new MetaCloudChannel(new org.springframework.boot.restclient.RestTemplateBuilder());
     }
+    @Test
+    void photosAboveWhatsAppLimitAreLinksWhileBoundaryPhotosStayInline() {
+        long mb = 1024L * 1024;
+        assertTrue(SendPackService.fitsInsideWhatsApp("IMAGE", 5 * mb));
+        assertFalse(SendPackService.fitsInsideWhatsApp("IMAGE", 5 * mb + 1));
+        assertFalse(SendPackService.fitsInsideWhatsApp("IMAGE", 500 * mb));
+    }
+
+    @Test
+    void videoAndDocumentDeliveryRespectTheirOwnWhatsAppLimits() {
+        long mb = 1024L * 1024;
+        assertTrue(SendPackService.fitsInsideWhatsApp("VIDEO", 16 * mb));
+        assertFalse(SendPackService.fitsInsideWhatsApp("VIDEO", 16 * mb + 1));
+        assertTrue(SendPackService.fitsInsideWhatsApp("PDF", 100 * mb));
+        assertFalse(SendPackService.fitsInsideWhatsApp("PDF", 100 * mb + 1));
+    }
+
+    @Test
+    void oversizedPhotoIsPlacedInMessageAsPublicLink() {
+        when(assets.findByKey("large_photo")).thenReturn(Optional.of(Asset.builder()
+                .id("photo").key("large_photo").name("Batch photo").type("IMAGE")
+                .url("https://crm.example.com/api/assets/photo/download")
+                .sizeBytes(500L * 1024 * 1024).tracked(false).active(true).build()));
+        var prepared = service.prepare(lead(LocalDateTime.now().minusHours(1)),
+                "guidance", "Aditya", List.of("large_photo"));
+        assertEquals("LINK", prepared.assets().get(0).type());
+        assertTrue(prepared.message().contains("https://crm.example.com/api/assets/photo/download"));
+    }
+
 }

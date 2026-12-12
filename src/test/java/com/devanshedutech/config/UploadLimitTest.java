@@ -69,6 +69,12 @@ class UploadLimitTest {
     }
 
     @Test
+    void videosAndPhotosSupportThePromised500Mb() {
+        assertEquals(500L * 1024 * 1024, AssetController.limits().get("VIDEO"));
+        assertEquals(500L * 1024 * 1024, AssetController.limits().get("IMAGE"));
+    }
+
+    @Test
     @DisplayName("a video may be larger than WhatsApp will carry, because it is sent as a link")
     void videosMayExceedTheWhatsAppLimit() {
         // Guards the reason the video limit is large in the first place. If someone ever

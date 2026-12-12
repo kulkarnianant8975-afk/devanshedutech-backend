@@ -121,13 +121,13 @@ public final class LeadSpecifications {
         return (root, q, cb) -> root.get("stage").in(stages);
     }
 
-    /** Chains the filters that apply, ignoring the nulls. */
+    /** Chains optional filters; an empty set is an explicit unrestricted specification. */
     @SafeVarargs
     public static Specification<Lead> all(Specification<Lead>... specs) {
-        Specification<Lead> combined = null;
+        Specification<Lead> combined = Specification.unrestricted();
         for (Specification<Lead> s : specs) {
             if (s == null) continue;
-            combined = (combined == null) ? s : combined.and(s);
+            combined = combined.and(s);
         }
         return combined;
     }

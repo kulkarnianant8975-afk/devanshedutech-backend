@@ -82,8 +82,13 @@ public class SendPackService {
      * they swipe, which of their attachments will arrive as a bubble and which as a link.</p>
      */
     public static boolean fitsInsideWhatsApp(String type, Long sizeBytes) {
-        if (!"VIDEO".equals(type)) return true;
-        return sizeBytes == null || sizeBytes <= com.devanshedutech.controller.AssetController.WHATSAPP_INLINE_VIDEO;
+        long limit = switch (type == null ? "" : type) {
+            case "VIDEO" -> 16L * 1024 * 1024;
+            case "IMAGE" -> 5L * 1024 * 1024;
+            case "PDF" -> 100L * 1024 * 1024;
+            default -> Long.MAX_VALUE;
+        };
+        return sizeBytes == null || sizeBytes <= limit;
     }
 
     public record ResolvedAsset(String key, String name, String type, String url,

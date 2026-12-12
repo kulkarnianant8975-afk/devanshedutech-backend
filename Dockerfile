@@ -13,8 +13,12 @@ RUN mvn package -DskipTests
 FROM eclipse-temurin:17-jre-jammy
 WORKDIR /app
 
+# Generate cached review cover frames locally; no external media service or API key is needed.
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg wget \
+    && rm -rf /var/lib/apt/lists/*
+
 # Run as an unprivileged user rather than root.
-RUN groupadd --system app && useradd --system --gid app --home /app app
+RUN groupadd --system --gid 999 app && useradd --system --uid 999 --gid app --home /app app
 
 # The media directory is created here, owned by app, and that ownership matters more than it
 # looks. Docker seeds a new named volume from whatever is at the mount point in the image — so

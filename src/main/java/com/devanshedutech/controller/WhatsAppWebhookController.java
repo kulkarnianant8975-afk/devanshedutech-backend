@@ -139,6 +139,6 @@ public class WhatsAppWebhookController {
 
     @SuppressWarnings("unchecked")
     private Map<String, Object> parseJson(byte[] body) throws java.io.IOException {
-        return new com.fasterxml.jackson.databind.ObjectMapper().readValue(body, Map.class);
+        return new tools.jackson.databind.json.JsonMapper().readValue(body, Map.class);
     }
 }

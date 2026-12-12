@@ -47,8 +47,13 @@ public class SecurityConfig {
     }
 
     @Bean
-    public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
+    public SecurityFilterChain filterChain(HttpSecurity http,
+            com.devanshedutech.security.AccessService access,
+            com.devanshedutech.security.AdminRegistry registry) throws Exception {
         http
+            // Construct inside the security chain, so the servlet container does not register it twice.
+            .addFilterAfter(new com.devanshedutech.security.CurrentAccountFilter(access, registry),
+                    org.springframework.security.web.context.SecurityContextHolderFilter.class)
             .cors(cors -> cors.configurationSource(corsConfigurationSource()))
             // Auth is a JSESSIONID cookie, so CSRF protection is required — it was
             // previously disabled on the mistaken grounds of being "stateless".
@@ -128,8 +133,7 @@ public class SecurityConfig {
 
     @Bean
     public DaoAuthenticationProvider authenticationProvider() {
-        DaoAuthenticationProvider authProvider = new DaoAuthenticationProvider();
-        authProvider.setUserDetailsService(customUserDetailsService);
+        DaoAuthenticationProvider authProvider = new DaoAuthenticationProvider(customUserDetailsService);
         authProvider.setPasswordEncoder(passwordEncoder());
         return authProvider;
     }

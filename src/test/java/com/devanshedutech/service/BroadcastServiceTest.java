@@ -14,7 +14,7 @@ import com.devanshedutech.repository.LeadRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.boot.restclient.RestTemplateBuilder;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.server.ResponseStatusException;
@@ -119,6 +119,6 @@ class BroadcastServiceTest {
 
     /** A Cloud API channel with no credentials, so these tests exercise the other channels. */
     private static MetaCloudChannel noMeta() {
-        return new MetaCloudChannel(new org.springframework.boot.web.client.RestTemplateBuilder());
+        return new MetaCloudChannel(new org.springframework.boot.restclient.RestTemplateBuilder());
     }
 }

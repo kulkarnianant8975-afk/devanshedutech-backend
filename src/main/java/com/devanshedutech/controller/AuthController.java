@@ -9,6 +9,7 @@ import com.devanshedutech.repository.UserRepository;
 import com.devanshedutech.security.AccessService;
 import com.devanshedutech.security.AdminRegistry;
 import com.devanshedutech.security.RolePermissions;
+import com.devanshedutech.security.PasswordPolicy;
 import com.devanshedutech.service.AuditService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
@@ -40,6 +41,8 @@ public class AuthController {
     private final AdminRegistry registry;
     private final AccessService access;
     private final AuditService audit;
+    @org.springframework.beans.factory.annotation.Autowired
+    private RateLimiter rateLimiter;
 
     /**
      * Open sign-up is off by default. This is an internal CRM: accounts are created by a
@@ -66,24 +69,37 @@ public class AuthController {
     @PostMapping("/login")
     public ResponseEntity<?> login(@RequestBody LoginRequest loginRequest, HttpServletRequest request) {
         String email = loginRequest.getEmail() == null ? "" : loginRequest.getEmail().trim();
+        if (email.length() > 254 || !PasswordPolicy.acceptableLogin(loginRequest.getPassword())) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body("Incorrect email or password");
+        }
+        // Remote address is resolved by Tomcat's trusted proxy handling. Never trust a raw XFF.
+        if (rateLimiter.exceeded("login-ip", request.getRemoteAddr(), 20)
+                || rateLimiter.exceeded("login-account", email.toLowerCase(java.util.Locale.ROOT), 10)) {
+            return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                    .header("Retry-After", "60").body("Too many sign-in attempts. Wait a minute and try again.");
+        }
         try {
             Authentication authentication = authenticationManager.authenticate(
                     new UsernamePasswordAuthenticationToken(email, loginRequest.getPassword())
             );
-            SecurityContext sc = SecurityContextHolder.getContext();
-            sc.setAuthentication(authentication);
-            HttpSession session = request.getSession(true);
-            session.setAttribute(HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY, sc);
 
             User user = userRepository.findByEmailIgnoreCase(email).orElseThrow();
             user.setLastLoginAt(LocalDateTime.now());
             userRepository.save(user);
 
             audit.record(user, AuditService.LOGIN, "Signed in with a password", request);
+            if (request.getSession(false) != null) request.changeSessionId();
+            SecurityContext sc = SecurityContextHolder.createEmptyContext();
+            SecurityContextHolder.setContext(sc);
+            sc.setAuthentication(authentication);
+            HttpSession session = request.getSession(true);
+            session.setAttribute(HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY, sc);
+
             return ResponseEntity.ok(mapToResponse(user));
-        } catch (Exception e) {
+        } catch (org.springframework.security.core.AuthenticationException e) {
             // The same message for a wrong password and an unknown address, so the endpoint
             // cannot be used to discover which email addresses have accounts.
+            SecurityContextHolder.clearContext();
             audit.recordAnonymous(email, AuditService.LOGIN_FAILED, "Failed password sign-in", request);
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body("Incorrect email or password");
         }
@@ -96,10 +112,18 @@ public class AuthController {
                     .body("Accounts are created by an administrator. Ask your manager to add you to the team.");
         }
         if (registerRequest.getEmail() == null || registerRequest.getEmail().isBlank()
-                || registerRequest.getPassword() == null || registerRequest.getPassword().length() < 8) {
-            return ResponseEntity.badRequest().body("Enter an email and a password of at least 8 characters.");
+                || !PasswordPolicy.validNewPassword(registerRequest.getPassword())) {
+            return ResponseEntity.badRequest().body("Enter a valid email. " + PasswordPolicy.MESSAGE);
         }
-        String email = registerRequest.getEmail().trim().toLowerCase();
+        String email = registerRequest.getEmail().trim().toLowerCase(java.util.Locale.ROOT);
+        if (email.length() > 254 || !email.matches("[^\\s@]+@[^\\s@]+\\.[^\\s@]+")) {
+            return ResponseEntity.badRequest().body("Enter a valid email address.");
+        }
+        // Otherwise a public sign-up could claim a configured administrator's address.
+        if (registry.isPinned(email)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body("Configured staff accounts must be created by an administrator or sign in with Google.");
+        }
         if (userRepository.findByEmailIgnoreCase(email).isPresent()) {
             return ResponseEntity.badRequest().body("User already exists");
         }
@@ -121,7 +145,9 @@ public class AuthController {
         Authentication authentication = authenticationManager.authenticate(
                 new UsernamePasswordAuthenticationToken(email, registerRequest.getPassword())
         );
-        SecurityContext sc = SecurityContextHolder.getContext();
+        if (request.getSession(false) != null) request.changeSessionId();
+        SecurityContext sc = SecurityContextHolder.createEmptyContext();
+        SecurityContextHolder.setContext(sc);
         sc.setAuthentication(authentication);
         HttpSession session = request.getSession(true);
         session.setAttribute(HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY, sc);
@@ -138,7 +164,7 @@ public class AuthController {
         }
         String email = access.emailOf(authentication);
         Optional<User> user = userRepository.findByEmailIgnoreCase(email);
-        if (user.isPresent()) {
+        if (user.isPresent() && user.get().isActive()) {
             return ResponseEntity.ok(mapToResponse(user.get()));
         }
         return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body("User not found");
@@ -151,7 +177,7 @@ public class AuthController {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body("Not authenticated");
         }
         Optional<User> userOpt = userRepository.findByEmailIgnoreCase(access.emailOf(authentication));
-        if (userOpt.isPresent()) {
+        if (userOpt.isPresent() && userOpt.get().isActive()) {
             User user = userOpt.get();
             user.setPhotoUrl(payload.get("photoUrl"));
             userRepository.save(user);

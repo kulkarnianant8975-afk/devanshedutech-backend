@@ -12,7 +12,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.security.test.context.support.WithMockUser;
@@ -46,26 +46,15 @@ class ApplicationSmokeTest {
     @Autowired private UserRepository users;
     @Autowired private LadderStepRepository ladderSteps;
 
-    /**
-     * Authorisation happens in two layers and they read from different places, which is worth
-     * being explicit about.
-     *
-     * <p>{@code @PreAuthorize} checks the authorities stamped into the session at sign-in — fast,
-     * but stale after a role change. {@code AccessService} re-reads the user row on every call,
-     * which is what makes a role change or a deactivation take effect on the very next request.
-     * The account therefore has to exist for the second layer to grant anything, so these tests
-     * persist the users they authenticate as, exactly as a real session would.</p>
-     *
-     * <p>The two layers can disagree for the lifetime of one session, and when they do the
-     * refusal always comes from the stricter side: a demoted user is caught by the live lookup,
-     * and a promoted user simply waits for their next sign-in.</p>
-     */
+    /** Persist real accounts: the security filter checks current activation and roles on each request. */
     @BeforeEach
     void seedAccounts() {
         users.save(newUser("public@x.com", Role.NONE));
         users.save(newUser("sneha@x.com", Role.SALES_EXECUTIVE));
         users.save(newUser("viewer@x.com", Role.VIEWER));
         users.save(newUser("manager@x.com", Role.MANAGER));
+        users.save(newUser("priya@x.com", Role.SALES_EXECUTIVE));
+        users.save(newUser("admin@x.com", Role.ADMIN));
     }
 
     @Test
@@ -353,6 +342,28 @@ class ApplicationSmokeTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value(
                         org.hamcrest.Matchers.containsString("10-digit")));
+    }
+
+    @Test
+    @WithMockUser(username = "admin@x.com", authorities = {"ROLE_ADMIN", "PERM_SETTINGS_MANAGE"})
+    void existingAdminSessionCannotWriteAfterDemotion() throws Exception {
+        User user = users.findByEmailIgnoreCase("admin@x.com").orElseThrow();
+        user.setRole(Role.VIEWER);
+        users.save(user);
+        mvc.perform(post("/api/assets")
+                        .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Demo\",\"type\":\"LINK\",\"url\":\"https://example.com\"}"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @WithMockUser(username = "admin@x.com", authorities = {"ROLE_ADMIN", "PERM_LEAD_VIEW_ALL"})
+    void existingAdminSessionIsRejectedAfterDeactivation() throws Exception {
+        User user = users.findByEmailIgnoreCase("admin@x.com").orElseThrow();
+        user.setActive(false);
+        users.save(user);
+        mvc.perform(get("/api/leads")).andExpect(status().isUnauthorized());
     }
 
     private User newUser(String email, Role role) {

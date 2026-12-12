@@ -38,6 +38,7 @@ services:
       # placeholder is fine: Google sign-in simply does not work until real credentials
       # are supplied, and everything else runs.
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - GEMINI_MODEL=${GEMINI_MODEL:-gemini-2.5-flash}
       - CLOUDINARY_CLOUD_NAME=${CLOUDINARY_CLOUD_NAME:-your_cloud_name}
       - CLOUDINARY_API_KEY=${CLOUDINARY_API_KEY:-your_api_key}
       - CLOUDINARY_API_SECRET=${CLOUDINARY_API_SECRET:-your_api_secret}
@@ -57,6 +58,7 @@ services:
       # Inbound: the webhook that receives what students send.
       - WHATSAPP_VERIFY_TOKEN=${WHATSAPP_VERIFY_TOKEN:-}
       - WHATSAPP_APP_SECRET=${WHATSAPP_APP_SECRET:-}
+      - WHATSAPP_WELCOME_ENABLED=${WHATSAPP_WELCOME_ENABLED:-true}
       - WHATSAPP_AUTO_REPLY=${WHATSAPP_AUTO_REPLY:-true}
       - WHATSAPP_CONVERSATION_GAP_MINUTES=${WHATSAPP_CONVERSATION_GAP_MINUTES:-1440}
       - AISENSY_API_KEY=${AISENSY_API_KEY:-}
