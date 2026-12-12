@@ -198,6 +198,7 @@ public class LeadDTOs {
         private Boolean lostUnworked;
         private Boolean updatesOnly;
         private Boolean optedOut;
+        private Boolean aiPaused;
         private String notes;
     }
 

@@ -184,6 +184,10 @@ public class Lead {
     @Column(name = "opted_out_at")
     private LocalDateTime optedOutAt;
 
+    /** A counsellor switched the WhatsApp AI off for this one student. Null means not paused. */
+    @Column(name = "ai_paused")
+    private Boolean aiPaused;
+
     // --- enrolment ---
 
     /** The batch this student joined, once they enrol. */

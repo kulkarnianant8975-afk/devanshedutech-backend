@@ -207,12 +207,12 @@ public class InboundWhatsAppService {
             // "Hi" gets the menu. "What is the fee for Java?" gets the menu and an answer, rather
             // than a list that ignores what they asked.
             if (!message.isSelection() && WhatsAppAiReplyService.isQuestion(message.text())) {
-                aiReplies.replyLater(lead.getId(), message.text());
+                aiReplies.replyLater(lead.getId(), message.text(), true);
             }
         } else if (!message.isSelection()) {
             // Mid-conversation, something typed rather than tapped: a question the menus cannot
             // answer. The AI answers unless a counsellor is already talking to them.
-            aiReplies.replyLater(lead.getId(), message.text());
+            aiReplies.replyLater(lead.getId(), message.text(), false);
         }
         return Optional.of(lead);
     }

@@ -23,6 +23,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
 
@@ -243,7 +244,7 @@ class InboundWhatsAppServiceTest {
     @DisplayName("a plain hello gets the menu and nothing from the AI")
     void helloGetsOnlyTheIntroduction() {
         service.handle(new InboundWhatsAppService.Incoming("wamid.ai1", "919876543210", "Rohit", "hi", null));
-        verify(aiReplies, never()).replyLater(any(), any());
+        verify(aiReplies, never()).replyLater(any(), any(), anyBoolean());
     }
 
     @Test
@@ -251,7 +252,7 @@ class InboundWhatsAppServiceTest {
     void anOpeningQuestionIsAnswered() {
         service.handle(new InboundWhatsAppService.Incoming("wamid.ai2", "919876543210", "Rohit",
                 "what is the fee for java course?", null));
-        verify(aiReplies).replyLater(any(), eq("what is the fee for java course?"));
+        verify(aiReplies).replyLater(any(), eq("what is the fee for java course?"), eq(true));
     }
 
     @Test
@@ -265,7 +266,7 @@ class InboundWhatsAppServiceTest {
         service.handle(new InboundWhatsAppService.Incoming("wamid.ai3", "919876543210", "Rohit",
                 "is there a weekend batch", null));
 
-        verify(aiReplies).replyLater("l1", "is there a weekend batch");
+        verify(aiReplies).replyLater("l1", "is there a weekend batch", false);
         verify(packs, never()).send(any(), anyString(), any(), any(), any());
     }
 

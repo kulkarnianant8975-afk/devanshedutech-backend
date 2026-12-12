@@ -116,6 +116,7 @@ public class LeadMapper {
                 .lostNote(l.getLostNote())
                 .updatesOnly(l.getUpdatesOnly())
                 .optedOut(l.getOptedOut())
+                .aiPaused(l.getAiPaused())
                 .notes(l.getNotes())
                 .build();
     }
