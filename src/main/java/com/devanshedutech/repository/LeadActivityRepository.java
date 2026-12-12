@@ -12,6 +12,12 @@ public interface LeadActivityRepository extends JpaRepository<LeadActivity, Stri
 
     List<LeadActivity> findByLeadIdOrderByCreatedAtDesc(String leadId);
 
+    /** Recent WhatsApp traffic, newest first, for the inbox. Bounded by the page it is given. */
+    @Query("select a from LeadActivity a where a.type = com.devanshedutech.model.crm.ActivityType.WHATSAPP "
+            + "and a.createdAt >= :since order by a.createdAt desc")
+    List<LeadActivity> findWhatsAppSince(@Param("since") java.time.LocalDateTime since,
+                                         org.springframework.data.domain.Pageable page);
+
     /** Real contact attempts on a lead, ignoring stage/grade bookkeeping entries. */
     @Query("select count(a) from LeadActivity a where a.leadId = :leadId "
          + "and a.type in (com.devanshedutech.model.crm.ActivityType.CALL, "
