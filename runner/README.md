@@ -33,12 +33,15 @@ RUNNER_URL=http://127.0.0.1:8090 python3 tests/selftest.py    # 50 checks, about
 
 Then give the website's server `RUNNER_URL` and the same `RUNNER_TOKEN`, and restart it.
 
-On the production server the backend runs in Docker, so join the runner's network instead of
-using `127.0.0.1`: add the `devansh-runner_runner` network to the backend service and set
-`RUNNER_URL=http://runner:8090`.
+On the production server the backend runs in Docker, so the runner joins the backend's
+network instead: add `-f docker-compose.server.yml` to the compose commands and give the
+backend `RUNNER_URL=http://portal-runner:8090`.
 
-Settings: `RUNNER_CONCURRENCY` (sandboxes at once, default 2), `SANDBOX_RUNTIME` (`runsc`
-where gVisor is installed, for a stronger boundary than the default `runc`).
+Settings: `RUNNER_CONCURRENCY` (code sandboxes at once, default 2), `RUNNER_DS_SESSIONS`
+(notebooks open at once, default 4; the next student is told to try again shortly),
+`RUNNER_DS_MEMORY_MB` (memory for one notebook, default 768), `SANDBOX_RUNTIME` (`runsc` where
+gVisor is installed, for a stronger boundary than the default `runc`). Every sandbox is
+started so that, if the machine runs short of memory, it is ended before anything else.
 
 ## Cost and capacity
 

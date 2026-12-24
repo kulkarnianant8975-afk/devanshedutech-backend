@@ -72,6 +72,9 @@ def start_sandbox(image, memory_mb, life_seconds, pids=96, cpus="1", command=Non
             "--tmpfs", "/tmp:rw,noexec,nosuid,nodev,size=32m,mode=1777",
             "--workdir", "/work", "--user", "65534:65534",
             "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+            # If the machine itself runs short of memory, a sandbox is the first thing to go:
+            # never the website, its database, or anything else that shares the server.
+            "--oom-score-adj", "900",
             "--pids-limit", str(pids), "--memory", f"{memory_mb}m", "--memory-swap", f"{memory_mb}m",
             "--cpus", cpus, "--ulimit", "nofile=256:256", "--ulimit", "fsize=33554432:33554432",
             "--label", "devansh.sandbox=1", "--env", "HOME=/work", "--env", "MPLCONFIGDIR=/work/.mpl"]
@@ -570,6 +573,12 @@ def clean_orphans():
 
 DS_SESSIONS = {}                # session id -> {"name", "proc", "lock", "used"}
 DS_IDLE_SECONDS = 20 * 60
+# A notebook holds its memory for as long as it is open, so the number open at once is capped.
+# This is what keeps a whole class opening notebooks from exhausting a shared server.
+DS_MAX_SESSIONS = max(1, int(os.environ.get("RUNNER_DS_SESSIONS", "4")))
+DS_MEMORY_MB = max(256, min(int(os.environ.get("RUNNER_DS_MEMORY_MB", "768")), 2048))
+DS_OPENING = 0                  # sessions being started right now; they count towards the cap
+DS_GATE = threading.Lock()
 
 
 def ds_sweep():
@@ -578,8 +587,8 @@ def ds_sweep():
         ds_close({"session": key})
 
 
-def ds_start_kernel(files, memory_mb=768):
-    name = start_sandbox(DS_IMAGE, memory_mb, 3 * 3600, pids=128, cpus="1")
+def ds_start_kernel(files, memory_mb=None):
+    name = start_sandbox(DS_IMAGE, memory_mb or DS_MEMORY_MB, 3 * 3600, pids=128, cpus="1")
     for path, content in (files or {}).items():
         if not re.match(r"^[A-Za-z0-9_.-]{1,60}$", path):
             continue
@@ -617,18 +626,31 @@ def ds_open(job):
     key = job.get("session")
     if not key or not IDENT.match(key):
         return {"ok": False, "error": "bad session"}
+    global DS_OPENING
     old = DS_SESSIONS.pop(key, None)
     if old:
         stop_sandbox(old["name"])
-    with SLOTS:
-        name, proc = ds_start_kernel(job.get("files"))
-    session = {"name": name, "proc": proc, "lock": threading.Lock(), "used": time.time()}
-    reply = ds_call(proc, {"op": "init", "preload": job.get("preload") or ""}, 60)
-    if not reply or not reply.get("ok"):
-        stop_sandbox(name)
-        return {"ok": False, "error": (reply or {}).get("error") or "The Python environment did not start."}
-    DS_SESSIONS[key] = session
-    return {"ok": True, "outputs": reply.get("outputs", [])}
+    with DS_GATE:
+        if len(DS_SESSIONS) + DS_OPENING >= DS_MAX_SESSIONS:
+            ds_sweep()   # someone may have walked away; their place can be reused
+        if len(DS_SESSIONS) + DS_OPENING >= DS_MAX_SESSIONS:
+            return {"ok": False, "busy": True,
+                    "error": "All the Python environments are in use right now. Your notebook is saved. "
+                             "Try again in a few minutes; you can keep writing in the meantime."}
+        DS_OPENING += 1
+    try:
+        with SLOTS:
+            name, proc = ds_start_kernel(job.get("files"))
+        session = {"name": name, "proc": proc, "lock": threading.Lock(), "used": time.time()}
+        reply = ds_call(proc, {"op": "init", "preload": job.get("preload") or ""}, 60)
+        if not reply or not reply.get("ok"):
+            stop_sandbox(name)
+            return {"ok": False, "error": (reply or {}).get("error") or "The Python environment did not start."}
+        DS_SESSIONS[key] = session
+        return {"ok": True, "outputs": reply.get("outputs", [])}
+    finally:
+        with DS_GATE:
+            DS_OPENING -= 1
 
 
 def ds_exec(job):

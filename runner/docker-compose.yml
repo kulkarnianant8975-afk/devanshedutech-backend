@@ -12,6 +12,10 @@ services:
     environment:
       RUNNER_TOKEN: ${RUNNER_TOKEN:?set RUNNER_TOKEN}
       RUNNER_CONCURRENCY: ${RUNNER_CONCURRENCY:-2}
+      # Notebooks open at once, and the memory each may use. Together they are the most this
+      # service can take from the machine for notebooks.
+      RUNNER_DS_SESSIONS: ${RUNNER_DS_SESSIONS:-4}
+      RUNNER_DS_MEMORY_MB: ${RUNNER_DS_MEMORY_MB:-768}
       SANDBOX_RUNTIME: ${SANDBOX_RUNTIME:-}
       SANDBOX_PG_DSN: postgresql://postgres:${SANDBOX_PG_PASSWORD:?set SANDBOX_PG_PASSWORD}@sandbox-pg:5432/postgres
     volumes:
@@ -23,6 +27,9 @@ services:
     networks: [runner, sandbox]
     depends_on: [sandbox-pg]
     mem_limit: 512m
+    pids_limit: 400
+    oom_score_adj: 600
+    logging: { driver: json-file, options: { max-size: "10m", max-file: "3" } }
 
   sandbox-pg:
     image: postgres:16-alpine
@@ -35,6 +42,10 @@ services:
     tmpfs: ["/var/lib/postgresql/data:size=512m"]
     networks: [sandbox]
     mem_limit: 768m
+    cpus: 1.0
+    pids_limit: 300
+    oom_score_adj: 700
+    logging: { driver: json-file, options: { max-size: "10m", max-file: "3" } }
 
   sandbox-image:
     build: ./sandbox

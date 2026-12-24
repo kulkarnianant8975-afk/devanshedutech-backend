@@ -144,6 +144,7 @@ managed device or a lockdown browser, which is a separate integration.
 - `PORTAL_LOGINS_PER_ADDRESS` — student sign-ins a minute from one network address (default `150`)
 - `PORTAL_REMINDER_MS`, `PORTAL_SWEEP_MS` — how often reminders and the expiry job run
 - `PORTAL_DEMO_LOAD_STUDENTS` — development only: synthetic students for the load test
+- Runner's own, for a shared server: `RUNNER_DS_SESSIONS` (notebooks open at once), `RUNNER_DS_MEMORY_MB`
 
 ## Deploying (nothing is deployed yet; needs the owner's approval)
 

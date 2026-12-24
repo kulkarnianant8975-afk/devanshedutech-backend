@@ -1,0 +1,18 @@
+# Used on the production server together with docker-compose.yml:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.server.yml up -d --build
+#
+# The website's backend runs in Docker there, so the runner joins the backend's network under
+# the name "portal-runner". Nothing is published to the internet; the port stays on 127.0.0.1.
+services:
+  runner:
+    networks:
+      runner: {}
+      sandbox: {}
+      devanshedutech_net:
+        aliases: [portal-runner]
+    cpus: 1.5
+
+networks:
+  devanshedutech_net:
+    external: true

@@ -132,6 +132,18 @@ services:
       WHATSAPP_CONVERSATION_GAP_MINUTES: ${WHATSAPP_CONVERSATION_GAP_MINUTES:-1440}
       AISENSY_API_KEY: ${AISENSY_API_KEY:-}
 
+      # Student assessment portal. Everything under /api/portal answers 404 until .env sets
+      # PORTAL_ENABLED=true. RUNNER_URL empty = coding, SQL and notebook labs say they are off;
+      # student code is never run inside this container. PORTAL_DEMO_DATA is deliberately not
+      # passed through: demo data cannot be switched on here.
+      PORTAL_ENABLED: ${PORTAL_ENABLED:-false}
+      RUNNER_URL: ${RUNNER_URL:-}
+      RUNNER_TOKEN: ${RUNNER_TOKEN:-}
+      RUNNER_GRADING_THREADS: ${RUNNER_GRADING_THREADS:-2}
+      RUNNER_INTERACTIVE: ${RUNNER_INTERACTIVE:-3}
+      PORTAL_NOTIFY_WHATSAPP: ${PORTAL_NOTIFY_WHATSAPP:-false}
+      PORTAL_LOGINS_PER_ADDRESS: ${PORTAL_LOGINS_PER_ADDRESS:-150}
+
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID}
@@ -143,7 +155,7 @@ services:
       # SerialGC: on 2 shared vCPUs, G1's GC threads are pure overhead.
       JAVA_TOOL_OPTIONS: >-
         -XX:MaxRAMPercentage=70.0
-        -XX:MaxMetaspaceSize=192m
+        -XX:MaxMetaspaceSize=256m
         -XX:+UseSerialGC
         -Xss512k
 
