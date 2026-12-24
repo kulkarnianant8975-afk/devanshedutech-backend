@@ -15,6 +15,7 @@ import com.devanshedutech.portal.model.StaffScope;
 import com.devanshedutech.portal.model.TestSeries;
 import com.devanshedutech.portal.repo.ExemptionRepository;
 import com.devanshedutech.portal.repo.StaffScopeRepository;
+import com.devanshedutech.portal.runner.Runner;
 import com.devanshedutech.repository.BatchRepository;
 import com.devanshedutech.repository.CourseRepository;
 import com.devanshedutech.repository.LeadRepository;
@@ -63,6 +64,7 @@ public class PortalDemoSeeder implements ApplicationRunner {
     private final TestOperations operations;
     private final AttemptService attemptService;
     private final PasswordEncoder passwordEncoder;
+    @org.springframework.beans.factory.annotation.Autowired private Runner runner;
     private final String databaseUrl;
     private final boolean portalEnabled;
 
@@ -225,6 +227,8 @@ public class PortalDemoSeeder implements ApplicationRunner {
         builder.publish(builder.saveTest(null, new TestBuilder.TestInput(practice.getId(), "Practice: lists and strings", "DAILY_PRACTICE", "PRACTICE",
                 null, null, 600, 20, null, 1.0, false, true, practiceConfig), by).getId());
 
+        seedLabs(course, by, now);
+
         log.warn("""
 
                 ---------------------------------------------------------------
@@ -234,6 +238,73 @@ public class PortalDemoSeeder implements ApplicationRunner {
                            admin@demo.local           password  {}
                 ---------------------------------------------------------------""",
                 STUDENT_PASSWORD, STAFF_PASSWORD, STAFF_PASSWORD);
+    }
+
+    /**
+     * The lab examples: a programming challenge with sample, hidden and timeout cases, and a
+     * PostgreSQL exercise on customers and orders with nobody's-orders, duplicate amounts and
+     * NULLs. Written only when a runner is there to check them, as any lab question must be.
+     */
+    private void seedLabs(Course course, String by, Instant now) {
+        Runner.Health health = runner.health();
+        if (!health.reachable()) {
+            log.warn("Portal demo: no code runner, so the lab examples were not written. Start runner/ and reseed.");
+            return;
+        }
+        Question sum = builder.saveQuestion(null, new TestBuilder.QuestionInput(course.getId(), "CODING", "Sum to n", "Core Python", "Loops",
+                "speed", "MEDIUM", "ACTIVE",
+                new Paper.Body("Read a whole number n and print 1 + 2 + … + n.", null, null, null, null, null,
+                        new Paper.CodeSpec(List.of("python", "cpp", "java", "javascript", "c"),
+                                java.util.Map.of("python", "n = int(input())\n# your code here\n",
+                                        "cpp", "#include <iostream>\nint main() {\n    long long n;\n    std::cin >> n;\n    // your code here\n}\n",
+                                        "java", "import java.util.*;\n\npublic class Main {\n    public static void main(String[] args) {\n        long n = new Scanner(System.in).nextLong();\n        // your code here\n    }\n}\n",
+                                        "javascript", "const n = BigInt(require('fs').readFileSync(0, 'utf8').trim());\n// your code here\n",
+                                        "c", "#include <stdio.h>\nint main(void) {\n    long long n;\n    scanf(\"%lld\", &n);\n    /* your code here */\n    return 0;\n}\n"),
+                                List.of(new Paper.Sample("4", "10", "1 + 2 + 3 + 4 = 10")), "1 ≤ n ≤ 1,000,000,000", 1000, 128), null, null),
+                new Paper.Key(null, null, null, null, null, "A loop is too slow for the largest n. Use n × (n + 1) ÷ 2.", null, null,
+                        new Paper.CodeKey(List.of(
+                                new Paper.TestCase("1", "4", "10", 1.0, true, null),
+                                new Paper.TestCase("2", "1", "1", 1.0, true, null),
+                                new Paper.TestCase("3", "100", "5050", 1.0, false, "Correctness"),
+                                new Paper.TestCase("4", "1000000000", "500000000500000000", 2.0, false, "Speed")),
+                                "EXACT", null, java.util.Map.of("python", "n = int(input())\nprint(n * (n + 1) // 2)\n"), 10), null, null), 10.0), by);
+        builder.verify(sum.getId());
+
+        String sample = """
+                create table customers (id int primary key, name text not null, city text);
+                create table orders (id int primary key, customer_id int references customers(id), amount numeric(10,2), note text);
+                insert into customers values (1,'Asha','Parbhani'),(2,'Bala','Nanded'),(3,'Chitra',null),(4,'Dev','Parbhani');
+                insert into orders values (1,1,100.00,'first'),(2,1,100.00,''),(3,2,250.50,null),(4,2,null,'unpriced'),(5,1,75.25,null);
+                """;
+        String hidden = sample.replace("(4,'Dev','Parbhani')", "(4,'Dev','Parbhani'),(5,'Esha','Latur')")
+                .replace("(5,1,75.25,null)", "(5,1,75.25,null),(6,5,10.00,null),(7,5,10.00,null)");
+        Question totals = builder.saveQuestion(null, new TestBuilder.QuestionInput(course.getId(), "SQL", "Total per customer", "SQL", "Joins",
+                "left join,aggregate", "MEDIUM", "ACTIVE",
+                new Paper.Body("List every customer's name with the total amount of their orders, in a column called total. "
+                        + "A customer with no orders, or only unpriced ones, shows 0.", null, null, null, null, null,
+                        null, new Paper.SqlSpec("read", null), null),
+                new Paper.Key(null, null, null, null, null, "A LEFT JOIN keeps customers with no orders, and COALESCE turns their NULL total into 0.",
+                        null, null, null,
+                        new Paper.SqlKey(List.of(new Paper.Fixture("sample", "Sample data", sample), new Paper.Fixture("hidden", "Other data", hidden)),
+                                "select c.name, coalesce(sum(o.amount), 0) as total from customers c left join orders o on o.customer_id = c.id group by c.id, c.name",
+                                false, false, 2, null), null), 8.0), by);
+        builder.verify(totals.getId());
+
+        TestSeries labs = builder.saveSeries(null, new TestBuilder.SeriesInput(course.getId(), null,
+                "Coding and SQL labs", "Write and run real code and queries.", "Labs", null, "MEDIUM", "DRAFT"), by);
+        for (String[] spec : new String[][]{{"Lab practice: sum and totals", "PRACTICE"}, {"Lab test 1", "STANDARD"}}) {
+            boolean practice = "PRACTICE".equals(spec[1]);
+            Paper.Config config = new Paper.Config("Loops and joins.", "This page only.", null, 40.0, "FIRST", false, false, 3, false, true, true,
+                    List.of(new Paper.Section("s1", "Labs", null, true, List.of(
+                            new Paper.Item(sum.getId(), 10.0, 0.0, null), new Paper.Item(totals.getId(), 8.0, 0.0, null)))));
+            Assessment t = builder.saveTest(null, new TestBuilder.TestInput(labs.getId(), spec[0], "CODING_CHALLENGE", spec[1],
+                    null, practice ? null : now.plusSeconds(7 * 86400L), 2700, practice ? 20 : 1, null, 1.0, !practice, practice, config), by);
+            try {
+                builder.publish(t.getId());
+            } catch (RuntimeException e) {
+                log.warn("Portal demo: {} was left as a draft: {}", spec[0], e.getMessage());
+            }
+        }
     }
 
     private Batch batch(Course course, String name) {

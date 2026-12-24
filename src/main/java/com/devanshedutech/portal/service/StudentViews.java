@@ -317,6 +317,7 @@ public class StudentViews {
                 "strikeThreshold", config.strikeThresholdOr(3),
                 "autoSubmitOnStrikes", "STRICT".equals(t.getPolicy()) && Boolean.TRUE.equals(config.autoSubmitOnStrikes()),
                 "lateStartRule", "If you start late, the test still ends at the closing time, so you get less time.",
+                "labs", attemptService.labTypesOf(t),
                 "attempts", mine.stream().filter(a -> !Boolean.TRUE.equals(a.getVoided())).map(a -> obj(
                         "id", a.getId(), "number", a.getAttemptNumber(), "status", a.getStatus(),
                         "submittedAt", a.getSubmittedAt(), "receiptId", a.getReceiptId())).toList(),

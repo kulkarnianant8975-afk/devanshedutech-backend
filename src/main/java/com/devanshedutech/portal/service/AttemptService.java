@@ -154,6 +154,14 @@ public class AttemptService {
         return t;
     }
 
+    /** Which kinds of lab a test contains, so a student can be told to use a large screen before the timer starts. */
+    public List<String> labTypesOf(Assessment t) {
+        return configOf(t).sectionsOrEmpty().stream()
+                .flatMap(s -> (s.items() == null ? List.<Paper.Item>of() : s.items()).stream())
+                .map(i -> questions.findById(i.questionId()).map(Question::getType).orElse(""))
+                .filter(Kinds.LAB_TYPES::contains).distinct().sorted().toList();
+    }
+
     // ------------------------------------------------------------------ start and resume
 
     public record Started(Attempt attempt, boolean resumed) {}

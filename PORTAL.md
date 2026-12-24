@@ -62,9 +62,17 @@ Not built yet, on purpose, and where each belongs:
 - WhatsApp reminders, receipts and result notices: phase 4
 - Course-wide board counts other-batch students as missing a batch-only series: fix in phase 4
 
-### Phase 2 — isolated runner, coding console, PostgreSQL lab: NOT STARTED
-Publishing a CODING_CHALLENGE, SQL_LAB or DATA_SCIENCE_PROJECT test is refused until the
-runner exists (`TestBuilder.NEEDS_RUNNER`). Attempt states QUEUED and GRADING are reserved.
+### Phase 2 — isolated runner, coding console, PostgreSQL lab: DONE (2026-12-24)
+- [x] `runner/`: separate service, code sandbox image, sandbox PostgreSQL, compose file, README,
+      `runner/tests/selftest.py` (50 checks incl. escape attempts, all passing locally)
+- [x] Server: `Runner` interface + `HttpRunner`, `CodeGrader`, `SqlGrader` (pure, unit-tested),
+      `LabGrading`, `LabService` (run / samples / submit for grading / SQL run + reset),
+      `JobWorker` + `portal_jobs` (durable grading queue with retry, then a person)
+- [x] Lab questions are verified against their own reference on save; publish is blocked
+      until that passes and the runner is reachable
+- [x] Screens: coding console, SQL lab, lab results, staff editors, runner status banner
+- [x] `PortalLabLiveTest` (5 tests, needs `RUNNER_URL`/`RUNNER_TOKEN`), browser walk of both labs
+Open: per-course language defaults (today: per question), keyboard shortcut list in the UI.
 
 ### Phase 3 — dataset viewer, notebook, guided model builder, private evaluation: NOT STARTED
 ### Phase 4 — analytics, live monitor polish, appeals, notifications, accessibility, load tests: NOT STARTED
@@ -102,6 +110,9 @@ managed device or a lockdown browser, which is a separate integration.
 - `PORTAL_ENABLED` — turns the API on (default `false`)
 - `PORTAL_DEMO_DATA` — seeds synthetic demo data; development only (default `false`)
 - `VITE_PORTAL_ENABLED` — shows the portal links in the front-end build
+- `RUNNER_URL`, `RUNNER_TOKEN` — the code runner (server side). Empty = labs off, and they say so
+- `RUNNER_GRADING_THREADS`, `RUNNER_INTERACTIVE` — how much of the runner grading and live runs may use
+- Runner's own: `RUNNER_TOKEN`, `SANDBOX_PG_PASSWORD`, `RUNNER_CONCURRENCY`, `SANDBOX_RUNTIME`
 
 ## Rollback
 
