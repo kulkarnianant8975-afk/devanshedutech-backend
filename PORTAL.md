@@ -37,21 +37,65 @@ Branch `feature/student-portal` in both repos (backend here, front end in
 
 ## Phases
 
-### Phase 1 — login, enrolment, dashboard, theory exam, results, rankings
-- [ ] Roles, permissions, feature flag
-- [ ] Student accounts from leads, enrolments, staff course scope
-- [ ] Question bank (versioned), series, test builder, validate / publish / close / release
-- [ ] Attempt engine: start, lease, frozen paper, autosave with revisions, submit, expiry job
-- [ ] Scoring (all theory types) and manual marking
-- [ ] Integrity events with merging and thresholds
-- [ ] Results, test / series / batch / course ranks, exemptions, regrade history
-- [ ] Front end: portal shell, login, dashboard, course, test details, exam, result, ranks
-- [ ] Front end: staff Tests tab
-- [ ] Dev-only demo data; tests; build + lint green
+### Phase 1 — login, enrolment, dashboard, theory exam, results, rankings: DONE (2026-12-24)
+Verified by 542 backend tests, 197 front-end tests, and a browser walk as student and as
+instructor against a local PostgreSQL (scripts kept out of the repo).
 
-### Phase 2 — isolated runner, coding console, PostgreSQL lab
-### Phase 3 — dataset viewer, notebook, guided model builder, private evaluation
-### Phase 4 — analytics, live monitor, appeals, notifications, accessibility, load tests
+- [x] Roles, permissions, feature flag
+- [x] Student accounts from leads, enrolments, staff course scope (API; no screen yet for scope)
+- [x] Question bank (versioned), series, test builder, validate / publish / close / release
+- [x] Attempt engine: start, lease, frozen paper, autosave with revisions, submit, expiry job
+- [x] Scoring (all theory types) and manual marking
+- [x] Integrity events with merging and thresholds
+- [x] Results, test / series / batch / course ranks, exemptions (API), regrade history
+- [x] Front end: portal shell, login, dashboard, course, test details, exam, result, ranks
+- [x] Front end: staff Tests tab (students, question bank, builder, monitor, marking, regrade)
+- [x] Dev-only demo data; tests; build + lint green
+
+Not built yet, on purpose, and where each belongs:
+- Section timers (config field exists, not enforced) and time-per-section in results: phase 4
+- Practice extras: hints, bookmarks, personal mistake list, lesson links (no lessons exist): phase 4
+- Bulk CSV import of questions; question review workflow: phase 4
+- Screens for exemptions and for assigning instructors to courses (both work by API): phase 4
+- Accessibility exception to the strict-mode clipboard block, per student: phase 4
+- Review requests from the student's side (today: they tell the instructor): phase 4
+- WhatsApp reminders, receipts and result notices: phase 4
+- Course-wide board counts other-batch students as missing a batch-only series: fix in phase 4
+
+### Phase 2 — isolated runner, coding console, PostgreSQL lab: NOT STARTED
+Publishing a CODING_CHALLENGE, SQL_LAB or DATA_SCIENCE_PROJECT test is refused until the
+runner exists (`TestBuilder.NEEDS_RUNNER`). Attempt states QUEUED and GRADING are reserved.
+
+### Phase 3 — dataset viewer, notebook, guided model builder, private evaluation: NOT STARTED
+### Phase 4 — analytics, live monitor polish, appeals, notifications, accessibility, load tests: NOT STARTED
+
+## Routes
+
+Student: `/portal` (dashboard), `/portal/login?next=…`, `/portal/course/:idOrSlug`,
+`/portal/course/:id/rankings`, `/portal/test/:id`, `/portal/test/:id/exam`,
+`/portal/result/:attemptId`, `/portal/password`.
+Staff: `/admin` → **Tests** (needs `ASSESSMENT_VIEW`).
+
+## Run it locally
+
+```
+createdb devanshedutech_portal_dev
+DATABASE_URL=jdbc:postgresql://localhost:5432/devanshedutech_portal_dev DATABASE_USERNAME=$USER \
+DATABASE_PASSWORD= PORTAL_ENABLED=true PORTAL_DEMO_DATA=true COOKIE_SECURE=false \
+WHATSAPP_WELCOME_ENABLED=false LADDER_ENABLED=false WHATSAPP_AUTO_REPLY=false \
+java -jar target/backend-springboot-0.0.1-SNAPSHOT.jar
+# in ../devanshedutech-frontend
+VITE_PORTAL_ENABLED=true npx vite --port 5173
+```
+Demo sign-ins are printed in the backend log. Demo data is refused on a non-local database.
+
+## Known limits (by design of a normal web page)
+
+A browser cannot prove a student stayed in one tab, and cannot stop a second device, a phone
+camera or a screenshot. Leaving the page, leaving fullscreen and a second session are
+recorded with server times and shown to the instructor; a lost-focus event alone never
+counts. No camera, microphone or screen recording is used. Stronger control would need a
+managed device or a lockdown browser, which is a separate integration.
 
 ## Environment variables (names only)
 
