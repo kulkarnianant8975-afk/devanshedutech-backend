@@ -219,6 +219,11 @@ app:
     # Synthetic students, questions and tests for development. Never set this in production.
     demo-data: ${PORTAL_DEMO_DATA:false}
     sweep-ms: ${PORTAL_SWEEP_MS:20000}
+    # Notices always appear inside the portal. Sending them on WhatsApp as well is off unless asked for.
+    notify-whatsapp: ${PORTAL_NOTIFY_WHATSAPP:false}
+    reminder-ms: ${PORTAL_REMINDER_MS:600000}
+    # Integrity events (tab switches and the like) are deleted after this many days. 0 keeps them.
+    integrity-retention-days: ${PORTAL_INTEGRITY_RETENTION_DAYS:180}
     # The isolated service that runs students' code, SQL and notebooks (see runner/README.md).
     # Left empty, labs are switched off and say so; nothing is ever run inside this application.
     runner:

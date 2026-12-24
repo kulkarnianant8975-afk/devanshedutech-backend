@@ -81,6 +81,10 @@ public class AttemptService {
     private final ExecutionJobRepository jobs;
     private final PortalAccess access;
     private final SecureRandom random = new SecureRandom();
+    @org.springframework.beans.factory.annotation.Autowired @org.springframework.context.annotation.Lazy
+    private Notifier notifier;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.devanshedutech.portal.repo.AccommodationRepository accommodations;
 
     public AttemptService(AssessmentRepository tests, TestSeriesRepository seriesRepo, QuestionRepository questions,
                           AttemptRepository attempts, AttemptAnswerRepository answers,
@@ -213,19 +217,112 @@ public class AttemptService {
         Instant deadline = now.plusSeconds(t.getDurationSeconds());
         // Starting late costs time: the hard close applies to everyone.
         if (t.getClosesAt() != null && t.getClosesAt().isBefore(deadline)) deadline = t.getClosesAt();
+        // An approved accommodation is applied here, once, and travels with the attempt. Extra time
+        // is added after the hard close is applied, so it is never swallowed by a late start.
+        com.devanshedutech.portal.model.Accommodation accommodation = accommodationFor(student.getId(), t.getCourseId());
+        int extra = accommodation == null ? 0 : (int) Math.round(t.getDurationSeconds() * accommodation.getExtraTimePercent() / 100.0);
+        deadline = deadline.plusSeconds(extra);
 
         Attempt attempt = Attempt.builder()
                 .id(id).testId(testId).userId(student.getId())
                 .attemptNumber(mine.stream().mapToInt(Attempt::getAttemptNumber).max().orElse(0) + 1)
                 .batchId(enrolment.getBatchId())
                 .status(Kinds.IN_PROGRESS)
-                .startedAt(now).deadlineAt(deadline).extraSeconds(0)
+                .startedAt(now).deadlineAt(deadline).extraSeconds(extra)
+                .clipboardAllowed(accommodation != null && Boolean.TRUE.equals(accommodation.getAllowClipboard()))
                 .snapshot(Json.write(frozen)).keySnapshot(Json.write(new Paper.FrozenKeys(keys)))
                 .leaseId(newLease()).leaseSeenAt(now)
                 .strikes(0).flaggedForReview(false).voided(false)
                 .build();
         attempts.save(attempt);
         return new Started(attempt, false);
+    }
+
+    /** The adjustment that applies to this student in this course: one for the course wins over a general one. */
+    public com.devanshedutech.portal.model.Accommodation accommodationFor(String userId, String courseId) {
+        if (accommodations == null) return null;
+        List<com.devanshedutech.portal.model.Accommodation> mine = accommodations.findByUserId(userId);
+        return mine.stream().filter(x -> courseId.equals(x.getCourseId())).findFirst()
+                .orElse(mine.stream().filter(x -> x.getCourseId() == null).findFirst().orElse(null));
+    }
+
+    // ------------------------------------------------------------------ sections and their timers
+
+    /** Where the student is, since when, how long each section has had, and when each was first opened. */
+    public record SectionState(String current, Instant since, Map<String, Long> spent, Map<String, Instant> opened) {
+
+        static SectionState empty() { return new SectionState(null, null, new LinkedHashMap<>(), new LinkedHashMap<>()); }
+    }
+
+    public SectionState sectionStateOf(Attempt a) {
+        SectionState s = Json.read(a.getSectionState(), SectionState.class);
+        if (s == null) return SectionState.empty();
+        return new SectionState(s.current(), s.since(), s.spent() == null ? new LinkedHashMap<>() : new LinkedHashMap<>(s.spent()),
+                s.opened() == null ? new LinkedHashMap<>() : new LinkedHashMap<>(s.opened()));
+    }
+
+    /** Adds the time since the last move to the section the student was in. */
+    private SectionState settleTime(SectionState s, Instant until) {
+        if (s.current() != null && s.since() != null && until.isAfter(s.since())) {
+            s.spent().merge(s.current(), Duration.between(s.since(), until).getSeconds(), Long::sum);
+        }
+        return s;
+    }
+
+    /**
+     * The student moved to a section. Timed by the server's clock: this is how time per section
+     * is measured, and it starts the clock of a section that has its own limit.
+     */
+    @Transactional(noRollbackFor = PortalProblem.class)
+    public Map<String, Object> focus(User student, String attemptId, String lease, String sectionId) {
+        Attempt a = requireWritable(student, attemptId, lease);
+        Paper.Frozen frozen = frozenOf(a);
+        if (frozen.sections().stream().noneMatch(x -> x.id().equals(sectionId))) {
+            throw new PortalProblem(HttpStatus.NOT_FOUND, "NOT_FOUND", "That section is not on this paper.");
+        }
+        Instant now = now();
+        SectionState s = settleTime(sectionStateOf(a), now);
+        s.opened().putIfAbsent(sectionId, now);
+        SectionState next = new SectionState(sectionId, now, s.spent(), s.opened());
+        attempts.writeSectionState(a.getId(), Json.write(next));
+        a.setSectionState(Json.write(next));
+        return sectionView(a, frozen, now);
+    }
+
+    /** For each section with its own limit: when it closes, and whether it already has. */
+    public Map<String, Object> sectionView(Attempt a, Paper.Frozen frozen, Instant now) {
+        SectionState s = sectionStateOf(a);
+        Map<String, Object> out = new LinkedHashMap<>();
+        for (Paper.FrozenSection section : frozen.sections()) {
+            if (section.timeLimitSeconds() == null) continue;
+            Instant opened = s.opened().get(section.id());
+            Instant closes = opened == null ? null : opened.plusSeconds(section.timeLimitSeconds());
+            Map<String, Object> view = new LinkedHashMap<>();
+            view.put("limitSeconds", section.timeLimitSeconds());
+            view.put("closesAt", closes);
+            view.put("locked", closes != null && now.isAfter(closes));
+            out.put(section.id(), view);
+        }
+        return out;
+    }
+
+    private java.util.Set<String> lockedQuestions(Attempt a, Paper.Frozen frozen, Instant now) {
+        SectionState s = sectionStateOf(a);
+        java.util.Set<String> locked = new java.util.HashSet<>();
+        for (Paper.FrozenSection section : frozen.sections()) {
+            Instant opened = section.timeLimitSeconds() == null ? null : s.opened().get(section.id());
+            if (opened != null && now.isAfter(opened.plusSeconds(section.timeLimitSeconds()).plus(SAVE_GRACE))) {
+                section.questions().forEach(q -> locked.add(q.id()));
+            }
+        }
+        return locked;
+    }
+
+    /** Seconds spent in each section, for the result. */
+    public Map<String, Long> timePerSection(Attempt a) {
+        SectionState s = sectionStateOf(a);
+        if (a.isInProgress()) settleTime(s, now());
+        return s.spent();
     }
 
     /** Copies the questions as they stand now into the attempt, in this student's order. */
@@ -322,15 +419,24 @@ public class AttemptService {
     @Transactional(noRollbackFor = PortalProblem.class)
     public List<Saved> save(User student, String attemptId, String lease, List<SaveItem> items) {
         Attempt a = requireWritable(student, attemptId, lease);
-        Map<String, Paper.FrozenQuestion> paper = frozenOf(a).allQuestions().stream()
+        Paper.Frozen frozenPaper = frozenOf(a);
+        Map<String, Paper.FrozenQuestion> paper = frozenPaper.allQuestions().stream()
                 .collect(Collectors.toMap(Paper.FrozenQuestion::id, q -> q));
         Map<String, AttemptAnswer> existing = answers.findByAttemptId(attemptId).stream()
                 .collect(Collectors.toMap(AttemptAnswer::getQuestionId, x -> x));
         Instant now = now();
+        java.util.Set<String> locked = lockedQuestions(a, frozenPaper, now);
         List<Saved> out = new ArrayList<>();
         for (SaveItem item : items == null ? List.<SaveItem>of() : items) {
             Paper.FrozenQuestion q = paper.get(item.questionId());
             if (q == null) continue; // not on this paper: ignored rather than stored
+            if (locked.contains(q.id())) {
+                // The section's own time is up. What was saved in time stands; this change does not.
+                AttemptAnswer kept = existing.get(q.id());
+                out.add(new Saved(q.id(), false, kept == null ? Math.max(0, item.revision() == null ? 0 : item.revision()) : kept.getRevision(),
+                        kept == null ? null : Json.read(kept.getResponse(), Paper.Response.class), kept != null && Boolean.TRUE.equals(kept.getFlagged())));
+                continue;
+            }
             Paper.Response clean = clean(q, item.response());
             String json = clean == null || clean.isBlank() ? null : Json.write(clean);
             boolean flagged = Boolean.TRUE.equals(item.flagged());
@@ -493,11 +599,36 @@ public class AttemptService {
         if (!a.isInProgress()) return a;
         a.setStatus(Kinds.SUBMITTED);
         a.setSubmittedAt(at);
+        SectionState sections = settleTime(sectionStateOf(a), at);
+        a.setSectionState(Json.write(new SectionState(null, null, sections.spent(), sections.opened())));
         a.setFinalizedBy(by);
         a.setReceiptId(newReceipt(at));
         a.setLeaseId(null);
         attempts.save(a);
-        return grade(a);
+        Attempt graded = grade(a);
+        afterCommit(() -> {
+            if (notifier != null) tests.findById(graded.getTestId()).ifPresent(t -> notifier.receipt(graded, t));
+        });
+        return graded;
+    }
+
+    /** Runs once the surrounding change is safely stored, so a notice is never sent for work that was rolled back. */
+    public static void afterCommit(Runnable task) {
+        Runnable guarded = () -> {
+            try {
+                task.run();
+            } catch (RuntimeException e) {
+                log.warn("A follow-up step did not run: {}", e.getMessage());
+            }
+        };
+        if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                    new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override public void afterCommit() { guarded.run(); }
+                    });
+        } else {
+            guarded.run();
+        }
     }
 
     /** Marks every question from the frozen key and totals the attempt. Repeatable. */

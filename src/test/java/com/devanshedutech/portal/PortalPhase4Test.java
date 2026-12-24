@@ -1,0 +1,521 @@
+package com.devanshedutech.portal;
+
+import com.devanshedutech.model.Batch;
+import com.devanshedutech.model.Course;
+import com.devanshedutech.model.Lead;
+import com.devanshedutech.model.Role;
+import com.devanshedutech.model.User;
+import com.devanshedutech.model.crm.Stage;
+import com.devanshedutech.portal.model.Accommodation;
+import com.devanshedutech.portal.model.Assessment;
+import com.devanshedutech.portal.model.Attempt;
+import com.devanshedutech.portal.model.IntegrityEvent;
+import com.devanshedutech.portal.model.Paper;
+import com.devanshedutech.portal.model.PortalNotice;
+import com.devanshedutech.portal.model.Question;
+import com.devanshedutech.portal.model.StaffScope;
+import com.devanshedutech.portal.model.TestSeries;
+import com.devanshedutech.portal.repo.AccommodationRepository;
+import com.devanshedutech.portal.repo.IntegrityEventRepository;
+import com.devanshedutech.portal.repo.PortalNoticeRepository;
+import com.devanshedutech.portal.repo.QuestionRepository;
+import com.devanshedutech.portal.repo.StaffScopeRepository;
+import com.devanshedutech.portal.service.Analytics;
+import com.devanshedutech.portal.service.AttemptService;
+import com.devanshedutech.portal.service.Json;
+import com.devanshedutech.portal.service.Notifier;
+import com.devanshedutech.portal.service.PortalAccess;
+import com.devanshedutech.portal.service.PortalProblem;
+import com.devanshedutech.portal.service.QuestionImport;
+import com.devanshedutech.portal.service.StudentAccounts;
+import com.devanshedutech.portal.service.StudentExtras;
+import com.devanshedutech.portal.service.StudentViews;
+import com.devanshedutech.portal.service.TestBuilder;
+import com.devanshedutech.portal.service.TestOperations;
+import com.devanshedutech.portal.web.StaffInsightsController;
+import com.devanshedutech.repository.BatchRepository;
+import com.devanshedutech.repository.CourseRepository;
+import com.devanshedutech.repository.LeadRepository;
+import com.devanshedutech.repository.UserRepository;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * Phase 4 against a real database: section timers, approved adjustments, notices that are
+ * sent once, review requests, analytics, the spreadsheet export and the question import.
+ */
+@SpringBootTest(properties = "app.portal.enabled=true")
+class PortalPhase4Test {
+
+    static final class MovableClock extends Clock {
+        private Instant now = Instant.parse("2027-02-10T04:30:00Z");
+        void advance(Duration d) { now = now.plus(d); }
+        @Override public ZoneId getZone() { return ZoneOffset.UTC; }
+        @Override public Clock withZone(ZoneId zone) { return Clock.fixed(now, zone); }
+        @Override public Instant instant() { return now; }
+    }
+
+    @Autowired PortalAccess access;
+    @Autowired StudentAccounts accounts;
+    @Autowired TestBuilder builder;
+    @Autowired TestOperations operations;
+    @Autowired AttemptService attemptService;
+    @Autowired StudentViews views;
+    @Autowired StudentExtras extras;
+    @Autowired Notifier notifier;
+    @Autowired Analytics analytics;
+    @Autowired QuestionImport importer;
+    @Autowired StaffInsightsController staffApi;
+    @Autowired CourseRepository courses;
+    @Autowired BatchRepository batches;
+    @Autowired LeadRepository leads;
+    @Autowired UserRepository users;
+    @Autowired PortalNoticeRepository notices;
+    @Autowired AccommodationRepository accommodations;
+    @Autowired IntegrityEventRepository events;
+    @Autowired QuestionRepository questions;
+    @Autowired StaffScopeRepository scopes;
+
+    final MovableClock clock = new MovableClock();
+    Course course;
+    Batch morning;
+    String staffId = "staff-" + UUID.randomUUID();
+
+    @BeforeEach
+    void setUp() {
+        access.setClock(clock);
+        String id = UUID.randomUUID().toString();
+        course = courses.save(Course.builder().id(id).name("Python " + id.substring(0, 6)).slug("c-" + id).build());
+        morning = batches.save(Batch.builder().id(UUID.randomUUID().toString()).courseId(course.getId()).courseName(course.getName())
+                .name("Morning").startDate(LocalDate.of(2027, 1, 1)).status("OPEN").build());
+    }
+
+    @AfterEach
+    void restore() {
+        access.setClock(Clock.systemUTC());
+        SecurityContextHolder.clearContext();
+    }
+
+    // ------------------------------------------------------------------ fixtures
+
+    static long phoneCounter = 7100000000L + (System.nanoTime() % 100000000L);
+
+    User newStudent(String name) {
+        Lead lead = leads.save(Lead.builder().id(UUID.randomUUID().toString()).fullName(name)
+                .mobileNumber(String.valueOf(phoneCounter++)).stage(Stage.ENROLLED).courseId(course.getId()).build());
+        StudentAccounts.Created created = accounts.createFromLead(lead.getId(), null, staffId);
+        accounts.enrol(created.user().getId(), course.getId(), morning.getId(), "PAID", "ACTIVE", null, staffId);
+        return created.user();
+    }
+
+    Question choice(String title, String topic, String correct, String hint) {
+        return builder.saveQuestion(null, new TestBuilder.QuestionInput(course.getId(), "SINGLE_CHOICE", title, "Basics", topic, null,
+                "EASY", "ACTIVE",
+                new Paper.Body("Pick one: " + title, List.of(new Paper.Option("a", "A"), new Paper.Option("b", "B"),
+                        new Paper.Option("c", "C")), null, null, null, null),
+                new Paper.Key(List.of(correct), null, null, null, null, "Because " + correct, hint, null), 4.0), staffId);
+    }
+
+    TestSeries series(String title) {
+        return builder.saveSeries(null, new TestBuilder.SeriesInput(course.getId(), null, title, null, "Basics", null, null, "DRAFT"), staffId);
+    }
+
+    Assessment test(String title, String policy, List<Paper.Section> sections, Instant opens, Instant closes) {
+        Paper.Config e = Paper.Config.empty();
+        Paper.Config config = new Paper.Config(e.syllabus(), e.allowedTools(), e.integrityRules(), e.passPercent(), e.rankingPolicy(),
+                e.shuffleQuestions(), e.shuffleOptions(), e.strikeThreshold(), e.autoSubmitOnStrikes(), e.showSolutions(),
+                e.floorAtZero(), sections);
+        Assessment t = builder.saveTest(null, new TestBuilder.TestInput(series("S " + title).getId(), title, "TOPIC_QUIZ", policy,
+                opens, closes, 1800, 1, null, 1.0, true, false, config), staffId);
+        return builder.publish(t.getId());
+    }
+
+    Assessment openTest(String title, String policy, List<Paper.Section> sections) {
+        return test(title, policy, sections, clock.instant().minusSeconds(60), clock.instant().plusSeconds(6 * 3600));
+    }
+
+    static Paper.Section section(String id, Integer limit, Question... qs) {
+        return new Paper.Section(id, "Section " + id, limit, true,
+                java.util.Arrays.stream(qs).map(q -> new Paper.Item(q.getId(), 4.0, 0.0, null)).toList());
+    }
+
+    static AttemptService.SaveItem pick(Question q, int revision, String option) {
+        return new AttemptService.SaveItem(q.getId(), revision, new Paper.Response(List.of(option), null, null), false, true);
+    }
+
+    Attempt sit(User student, Assessment t, AttemptService.SaveItem... answers) {
+        Attempt a = attemptService.start(student, t.getId(), false).attempt();
+        if (answers.length > 0) attemptService.save(student, a.getId(), a.getLeaseId(), List.of(answers));
+        return attemptService.submit(student, a.getId(), a.getLeaseId());
+    }
+
+    List<PortalNotice> noticesOf(User u, String kind) {
+        return notices.findTop20ByUserIdOrderByCreatedAtDesc(u.getId()).stream().filter(n -> kind.equals(n.getKind())).toList();
+    }
+
+    Authentication staff(Role role) {
+        User u = User.builder().id(UUID.randomUUID().toString()).email(UUID.randomUUID() + "@staff.test").displayName("Staff").active(true).build();
+        u.setRole(role);
+        users.save(u);
+        var principal = new org.springframework.security.core.userdetails.User(u.getEmail(), "x", List.of());
+        Authentication auth = new UsernamePasswordAuthenticationToken(principal, null, List.of(
+                new SimpleGrantedAuthority("PERM_ASSESSMENT_VIEW"), new SimpleGrantedAuthority("PERM_ASSESSMENT_GRADE"),
+                new SimpleGrantedAuthority("PERM_ASSESSMENT_MANAGE")));
+        SecurityContextHolder.getContext().setAuthentication(auth);
+        return auth;
+    }
+
+    // ------------------------------------------------------------------ section timers
+
+    @Test
+    @DisplayName("a section with its own limit locks on the server's clock; time per section is measured")
+    void sectionTimers() {
+        User asha = newStudent("Asha");
+        Question q1 = choice("Lists", "Lists", "b", null);
+        Question q2 = choice("Loops", "Loops", "a", null);
+        Assessment t = openTest("Timed", "STANDARD", List.of(section("A", 300, q1), section("B", null, q2)));
+        Attempt a = attemptService.start(asha, t.getId(), false).attempt();
+        String lease = a.getLeaseId();
+
+        @SuppressWarnings("unchecked")
+        Map<String, Map<String, Object>> before = (Map<String, Map<String, Object>>) (Map<?, ?>) views.paper(a).get("sectionTimers");
+        assertEquals(300, before.get("A").get("limitSeconds"));
+        assertNull(before.get("A").get("closesAt"), "the clock starts when the section is opened, not before");
+        assertFalse(before.containsKey("B"), "a section without a limit has no timer");
+
+        Instant opened = clock.instant();
+        Map<String, Object> view = attemptService.focus(asha, a.getId(), lease, "A");
+        assertEquals(opened.plusSeconds(300), ((Map<?, ?>) view.get("A")).get("closesAt"));
+        clock.advance(Duration.ofSeconds(100));
+        assertTrue(attemptService.save(asha, a.getId(), lease, List.of(pick(q1, 1, "a"))).get(0).accepted());
+
+        attemptService.focus(asha, a.getId(), lease, "B");
+        clock.advance(Duration.ofSeconds(250));
+        // Going back does not restart the section's clock.
+        Map<String, Object> later = attemptService.focus(asha, a.getId(), lease, "A");
+        assertEquals(opened.plusSeconds(300), ((Map<?, ?>) later.get("A")).get("closesAt"));
+        assertEquals(true, ((Map<?, ?>) later.get("A")).get("locked"));
+
+        // The section's time is up: its answer is kept as it was, the other section still saves.
+        var saved = attemptService.save(asha, a.getId(), lease, List.of(pick(q1, 2, "b"), pick(q2, 1, "a")));
+        assertFalse(saved.get(0).accepted());
+        assertEquals(List.of("a"), saved.get(0).response().selected());
+        assertTrue(saved.get(1).accepted());
+
+        clock.advance(Duration.ofSeconds(50));
+        Attempt done = attemptService.submit(asha, a.getId(), lease);
+        Map<String, Long> spent = attemptService.timePerSection(done);
+        assertEquals(150L, spent.get("A"), "100 s the first time and 50 s after coming back");
+        assertEquals(250L, spent.get("B"));
+        assertEquals(4.0, done.getScore(), "only the answer saved in time counts for section A");
+
+        PortalProblem missing = assertThrows(PortalProblem.class, () -> attemptService.focus(asha, a.getId(), lease, "Z"));
+        assertEquals("FINISHED", missing.code(), "a finished attempt takes no more moves");
+    }
+
+    // ------------------------------------------------------------------ approved adjustments
+
+    @Test
+    @DisplayName("an approved adjustment adds its share of time and allows the clipboard, for that student only")
+    void accommodation() {
+        User asha = newStudent("Asha");
+        User bala = newStudent("Bala");
+        Question q1 = choice("Lists", "Lists", "b", null);
+        Assessment t = openTest("Adjusted", "STRICT", List.of(section("A", null, q1)));
+
+        Authentication admin = staff(Role.ADMIN);
+        staffApi.setAccommodation(asha.getId(), new StaffInsightsController.AccommodationRequest(25, true, "Doctor's note"), admin, new MockHttpServletRequest());
+        assertEquals(25, staffApi.accommodation(asha.getId(), admin).get("extraTimePercent"));
+        assertThrows(ResponseStatusException.class, () -> staffApi.setAccommodation(asha.getId(),
+                new StaffInsightsController.AccommodationRequest(250, false, null), admin, new MockHttpServletRequest()));
+
+        Instant start = clock.instant();
+        Attempt mine = attemptService.start(asha, t.getId(), false).attempt();
+        Attempt theirs = attemptService.start(bala, t.getId(), false).attempt();
+        assertEquals(start.plusSeconds(1800 + 450), mine.getDeadlineAt());
+        assertEquals(450, mine.getExtraSeconds());
+        assertEquals(start.plusSeconds(1800), theirs.getDeadlineAt());
+        assertEquals(true, views.paper(mine).get("clipboardAllowed"));
+        assertEquals(false, views.paper(theirs).get("clipboardAllowed"));
+
+        // Setting it back to nothing removes it.
+        staffApi.setAccommodation(asha.getId(), new StaffInsightsController.AccommodationRequest(0, false, null), admin, new MockHttpServletRequest());
+        assertTrue(accommodations.findByUserId(asha.getId()).isEmpty());
+
+        // An instructor reaches only students in a course they teach.
+        Authentication outsider = staff(Role.INSTRUCTOR);
+        ResponseStatusException denied = assertThrows(ResponseStatusException.class, () -> staffApi.accommodation(asha.getId(), outsider));
+        assertEquals(403, denied.getStatusCode().value());
+    }
+
+    // ------------------------------------------------------------------ notices
+
+    @Test
+    @DisplayName("receipt, results and reminders are each sent once, however often the job runs")
+    void noticesAreSentOnce() {
+        User asha = newStudent("Asha");
+        User bala = newStudent("Bala");
+        Question q1 = choice("Lists", "Lists", "b", null);
+        Assessment t = openTest("Notified", "STANDARD", List.of(section("A", null, q1)));
+
+        Attempt a = attemptService.start(asha, t.getId(), false).attempt();
+        attemptService.submit(asha, a.getId(), a.getLeaseId());
+        attemptService.submit(asha, a.getId(), a.getLeaseId());
+        List<PortalNotice> receipts = noticesOf(asha, "RECEIPT");
+        assertEquals(1, receipts.size(), "a second press of submit does not send a second receipt");
+        assertTrue(receipts.get(0).getBody().contains(attemptService.requireOwn(asha, a.getId()).getReceiptId()));
+
+        operations.close(t.getId());
+        operations.release(t.getId());
+        operations.unrelease(t.getId());
+        operations.release(t.getId());
+        assertEquals(1, noticesOf(asha, "RESULT_RELEASED").size(), "pulling results back and releasing again does not notify twice");
+        assertEquals(0, noticesOf(bala, "RESULT_RELEASED").size(), "a student who did not sit it has no result to be told about");
+
+        // A test that opens tomorrow, and one that closes in two hours.
+        Question q2 = choice("Loops", "Loops", "a", null);
+        Assessment tomorrow = test("Tomorrow", "STANDARD", List.of(section("A", null, q2)),
+                clock.instant().plus(Duration.ofHours(12)), clock.instant().plus(Duration.ofHours(20)));
+        Assessment closing = test("Closing", "STANDARD", List.of(section("A", null, q2)),
+                clock.instant().minus(Duration.ofHours(5)), clock.instant().plus(Duration.ofHours(2)));
+        sit(asha, closing, pick(q2, 1, "a"));
+        notifier.remind();
+        notifier.remind();
+        assertEquals(1, noticesOf(asha, "TEST_OPENS").stream().filter(n -> n.getLink().endsWith(tomorrow.getId())).count());
+        assertEquals(1, noticesOf(bala, "TEST_OPENS").stream().filter(n -> n.getLink().endsWith(tomorrow.getId())).count());
+        assertEquals(1, noticesOf(bala, "TEST_CLOSING").size(), "Bala has not taken it and is reminded once");
+        assertEquals(0, noticesOf(asha, "TEST_CLOSING").size(), "Asha already took it");
+
+        Map<String, Object> inbox = extras.notices(bala);
+        assertEquals(2L, inbox.get("unread"));
+        extras.markNoticesRead(bala);
+        assertEquals(0L, extras.notices(bala).get("unread"));
+    }
+
+    @Test
+    @DisplayName("integrity events older than the retention period are deleted; recent ones stay")
+    void retention() {
+        String attempt = UUID.randomUUID().toString();
+        Instant now = clock.instant();
+        events.save(IntegrityEvent.builder().id(UUID.randomUUID().toString()).attemptId(attempt).type("VISIBILITY_HIDDEN")
+                .category("INTEGRITY").serverAt(now.minus(Duration.ofDays(400))).lastAt(now.minus(Duration.ofDays(400))).merged(1).build());
+        events.save(IntegrityEvent.builder().id(UUID.randomUUID().toString()).attemptId(attempt).type("VISIBILITY_HIDDEN")
+                .category("INTEGRITY").serverAt(now.minus(Duration.ofDays(10))).lastAt(now.minus(Duration.ofDays(10))).merged(1).build());
+        notifier.retention();
+        List<IntegrityEvent> left = events.findAll().stream().filter(e -> attempt.equals(e.getAttemptId())).toList();
+        assertEquals(1, left.size());
+        assertTrue(left.get(0).getServerAt().isAfter(now.minus(Duration.ofDays(180))));
+    }
+
+    // ------------------------------------------------------------------ review requests
+
+    @Test
+    @DisplayName("a student asks for a review after results; staff reply once; the student is told and sees the reply")
+    void reviewRequests() {
+        User asha = newStudent("Asha");
+        Question q1 = choice("Lists", "Lists", "b", null);
+        Assessment t = openTest("Reviewed", "STANDARD", List.of(section("A", null, q1)));
+        Attempt a = sit(asha, t, pick(q1, 1, "a"));
+
+        PortalProblem early = assertThrows(PortalProblem.class, () -> extras.askReview(asha, a.getId(), q1.getId(), "I think option a is also right."));
+        assertEquals("NOT_AVAILABLE", early.code());
+        operations.close(t.getId());
+        operations.release(t.getId());
+
+        assertEquals("INVALID", assertThrows(PortalProblem.class, () -> extras.askReview(asha, a.getId(), q1.getId(), "why")).code());
+        assertEquals("NOT_FOUND", assertThrows(PortalProblem.class, () -> extras.askReview(asha, a.getId(), "nope", "Please look at this again.")).code());
+        String id = (String) extras.askReview(asha, a.getId(), q1.getId(), "I think option a is also right.").get("id");
+        assertEquals("LIMIT", assertThrows(PortalProblem.class, () -> extras.askReview(asha, a.getId(), q1.getId(), "Asking the same thing again.")).code());
+
+        // Another student cannot ask about, or see, this attempt.
+        User bala = newStudent("Bala");
+        assertThrows(RuntimeException.class, () -> extras.askReview(bala, a.getId(), q1.getId(), "Not my attempt at all."));
+
+        // An instructor of another course does not see it and cannot answer it.
+        Authentication outsider = staff(Role.INSTRUCTOR);
+        assertTrue(staffApi.reviewRequests("OPEN", outsider).stream().noneMatch(r -> id.equals(r.get("id"))));
+        assertThrows(ResponseStatusException.class, () -> staffApi.resolve(id,
+                new StaffInsightsController.ResolveRequest(true, "ok"), outsider, new MockHttpServletRequest()));
+
+        Authentication admin = staff(Role.ADMIN);
+        Map<String, Object> open = staffApi.reviewRequests("OPEN", admin).stream().filter(r -> id.equals(r.get("id"))).findFirst().orElseThrow();
+        assertEquals("Lists", open.get("question"));
+        assertThrows(ResponseStatusException.class, () -> staffApi.resolve(id,
+                new StaffInsightsController.ResolveRequest(false, " "), admin, new MockHttpServletRequest()), "a reply is required");
+        staffApi.resolve(id, new StaffInsightsController.ResolveRequest(false, "Option a misses the last item."), admin, new MockHttpServletRequest());
+        assertThrows(ResponseStatusException.class, () -> staffApi.resolve(id,
+                new StaffInsightsController.ResolveRequest(true, "Changed my mind"), admin, new MockHttpServletRequest()), "answered once");
+
+        assertEquals(1, noticesOf(asha, "REVIEW_REPLY").size());
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> shown = (List<Map<String, Object>>) views.result(asha, a.getId()).get("reviews");
+        assertEquals("DECLINED", shown.get(0).get("status"));
+        assertEquals("Option a misses the last item.", shown.get(0).get("reply"));
+        assertEquals(0.0, attemptService.requireOwn(asha, a.getId()).getScore(), "answering a request never moves a mark by itself");
+    }
+
+    // ------------------------------------------------------------------ practice extras
+
+    @Test
+    @DisplayName("hints exist in practice only and never travel with the paper; bookmarks and mistakes make the review list")
+    void practiceExtras() {
+        User asha = newStudent("Asha");
+        Question q1 = choice("Lists", "Lists", "b", "Count from zero.");
+        Question q2 = choice("Loops", "Loops", "a", null);
+        Assessment practice = openTest("Practice", "PRACTICE", List.of(section("A", null, q1, q2)));
+        Attempt a = attemptService.start(asha, practice.getId(), false).attempt();
+
+        Map<String, Object> paper = views.paper(a);
+        assertEquals(List.of(q1.getId()), paper.get("hints"));
+        assertFalse(Json.write(paper).contains("Count from zero."), "the hint text is fetched only when asked for");
+        assertEquals("Count from zero.", extras.hint(asha, a.getId(), a.getLeaseId(), q1.getId()).get("hint"));
+        assertNull(extras.hint(asha, a.getId(), a.getLeaseId(), q2.getId()).get("hint"));
+
+        extras.setBookmark(asha, a.getId(), q2.getId(), true);
+        extras.setBookmark(asha, a.getId(), q2.getId(), true);
+        assertEquals(java.util.Set.of(q2.getId()), extras.bookmarked(asha.getId()));
+        assertThrows(PortalProblem.class, () -> extras.setBookmark(asha, a.getId(), "not-on-paper", true));
+
+        attemptService.save(asha, a.getId(), a.getLeaseId(), List.of(pick(q1, 1, "c"), pick(q2, 1, "a")));
+        attemptService.submit(asha, a.getId(), a.getLeaseId());
+        Map<String, Object> list = extras.reviewList(asha);
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> mistakes = (List<Map<String, Object>>) list.get("mistakes");
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> marked = (List<Map<String, Object>>) list.get("bookmarks");
+        assertEquals(List.of(q1.getId()), mistakes.stream().map(m -> m.get("questionId")).toList());
+        assertEquals("WRONG", mistakes.get(0).get("outcome"));
+        assertEquals(List.of(q2.getId()), marked.stream().map(m -> m.get("questionId")).toList());
+        extras.setBookmark(asha, a.getId(), q2.getId(), false);
+        assertTrue(extras.bookmarked(asha.getId()).isEmpty());
+
+        // In a real test there is no hint, and a held-back result does not feed the review list.
+        Assessment exam = openTest("Exam", "STANDARD", List.of(section("A", null, q1)));
+        Attempt b = attemptService.start(asha, exam.getId(), false).attempt();
+        assertEquals(List.of(), views.paper(b).get("hints"));
+        assertEquals("NOT_AVAILABLE", assertThrows(PortalProblem.class, () -> extras.hint(asha, b.getId(), b.getLeaseId(), q1.getId())).code());
+        attemptService.save(asha, b.getId(), b.getLeaseId(), List.of(pick(q1, 1, "a")));
+        attemptService.submit(asha, b.getId(), b.getLeaseId());
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> again = (List<Map<String, Object>>) extras.reviewList(asha).get("mistakes");
+        assertTrue(again.stream().noneMatch(m -> b.getId().equals(m.get("attemptId"))), "results not released yet");
+    }
+
+    // ------------------------------------------------------------------ analytics and export
+
+    @Test
+    @DisplayName("analytics add up, the hardest question comes first, and the export cannot run formulas")
+    void analyticsAndExport() {
+        User asha = newStudent("Asha");
+        User bala = newStudent("Bala");
+        User evil = newStudent("=HYPERLINK(\"http://x\",\"open\")");
+        User absent = newStudent("Dev");
+        Question easy = choice("Lists", "Lists", "b", null);
+        Question hard = choice("Loops", "Loops", "a", null);
+        Assessment t = openTest("Measured", "STANDARD", List.of(section("A", null, easy, hard)));
+        sit(asha, t, pick(easy, 1, "b"), pick(hard, 1, "a"));     // 8 of 8
+        sit(bala, t, pick(easy, 1, "b"), pick(hard, 1, "c"));     // 4 of 8
+        sit(evil, t, pick(easy, 1, "b"));                         // 4 of 8, one skipped
+        operations.close(t.getId());
+        operations.release(t.getId());
+
+        Map<String, Object> view = analytics.forTest(t);
+        assertEquals(4, view.get("eligible"));
+        assertEquals(3L, view.get("submitted"));
+        assertEquals(75.0, view.get("completion"));
+        assertEquals(66.67, view.get("average"));
+        assertEquals(50.0, view.get("median"));
+        assertEquals(100.0, view.get("highest"));
+        assertEquals(100.0, view.get("passRate"), "the default pass mark is 40 percent");
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> qs = (List<Map<String, Object>>) view.get("questions");
+        assertEquals(hard.getId(), qs.get(0).get("id"), "hardest first");
+        assertEquals(33.33, qs.get(0).get("average"));
+        assertEquals(1, qs.get(0).get("skipped"));
+        assertEquals(100.0, qs.get(1).get("average"));
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> topics = (List<Map<String, Object>>) view.get("topics");
+        assertEquals("Loops", topics.get(0).get("topic"));
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> buckets = (List<Map<String, Object>>) view.get("distribution");
+        assertEquals(3, buckets.stream().mapToInt(b -> (Integer) b.get("count")).sum());
+        assertEquals(2, buckets.get(5).get("count"));
+        assertEquals(1, buckets.get(9).get("count"));
+
+        assertEquals(List.of("Dev"), analytics.notStarted(t, null).stream().map(m -> m.get("name")).toList());
+
+        String csv = analytics.exportCsv(t, null);
+        String[] lines = csv.strip().split("\r?\n");
+        assertEquals(4, lines.length, "a header and one line per student who sat it");
+        assertTrue(lines[0].startsWith("Student,Mobile,Batch,Status,Score"));
+        assertTrue(lines[1].startsWith("Asha,"), "best score first");
+        assertTrue(lines[1].contains(",GRADED,8.0,8.0,100.0,yes,1,"));
+        assertTrue(csv.contains("\"'=HYPERLINK("), "a name that looks like a formula is written as text");
+        assertFalse(csv.contains(",=HYPERLINK") || csv.contains("\n=HYPERLINK"));
+        assertFalse(csv.contains("Dev"));
+    }
+
+    // ------------------------------------------------------------------ question import
+
+    @Test
+    @DisplayName("a question file is checked row by row; the preview saves nothing and bad rows are never saved")
+    void questionImport() {
+        String csv = String.join("\n",
+                "Type,Title,Topic,Difficulty,Marks,Prompt,Option A,Option B,Option C,Correct,Tolerance,Accepted,Explanation",
+                "single choice,Mutable type,Lists,easy,2,\"Which of these, if any, is mutable?\",tuple,list,str,b,,,Lists can change",
+                "numeric,Half of seven,Arithmetic,easy,1,What is 7 / 2?,,,,3.5,0.01,,",
+                "short answer,Keyword,Functions,medium,1,Which keyword defines a function?,,,,,,def|Def,",
+                "essay,Bad type,Lists,easy,1,Explain lists,,,,,,,",
+                "single choice,No answer,Lists,easy,1,Pick one,yes,no,,,,,",
+                "numeric,Not a number,Arithmetic,hard,1,What is 2 + 2?,,,,four,,,",
+                ",,,,,,,,,,,,");
+        long before = questions.count();
+        QuestionImport.Result preview = importer.run(course.getId(), csv, false, staffId);
+        assertEquals(6, preview.total(), "the empty line is ignored");
+        assertEquals(3, preview.ready());
+        assertEquals(0, preview.saved());
+        assertEquals(before, questions.count(), "a preview saves nothing");
+        assertEquals(5, preview.rows().get(3).line());
+        assertTrue(preview.rows().get(3).problems().get(0).contains("Unknown type"));
+        assertFalse(preview.rows().get(4).problems().isEmpty());
+        assertTrue(preview.rows().get(5).problems().stream().anyMatch(p -> p.contains("must be a number")));
+
+        QuestionImport.Result done = importer.run(course.getId(), csv, true, staffId);
+        assertEquals(3, done.saved());
+        assertEquals(before + 3, questions.count());
+        Question mutable = questions.findAll().stream().filter(q -> "Mutable type".equals(q.getTitle()) && course.getId().equals(q.getCourseId())).findFirst().orElseThrow();
+        assertEquals(2.0, mutable.getDefaultMarks());
+        assertEquals(List.of("b"), Json.read(mutable.getAnswerKey(), Paper.Key.class).correct());
+        assertEquals("Which of these, if any, is mutable?", Json.read(mutable.getBody(), Paper.Body.class).prompt());
+
+        assertThrows(ResponseStatusException.class, () -> importer.run(course.getId(), "title,topic\nA,B", false, staffId), "no type or prompt column");
+
+        // Through the API an instructor can import only into a course they teach.
+        Authentication outsider = staff(Role.INSTRUCTOR);
+        assertThrows(ResponseStatusException.class, () -> staffApi.importQuestions(
+                new StaffInsightsController.ImportRequest(course.getId(), csv, true), outsider, new MockHttpServletRequest()));
+        assertEquals(before + 3, questions.count());
+    }
+}

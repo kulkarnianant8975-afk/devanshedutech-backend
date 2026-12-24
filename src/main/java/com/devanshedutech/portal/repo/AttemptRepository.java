@@ -29,4 +29,9 @@ public interface AttemptRepository extends JpaRepository<Attempt, String> {
     @org.springframework.data.jpa.repository.Modifying
     @Query("update Attempt a set a.leaseSeenAt = :now where a.id = :id and a.leaseId = :lease")
     int touchLease(@Param("id") String id, @Param("lease") String lease, @Param("now") Instant now);
+
+    /** Section timing is written the same way, for the same reason. */
+    @org.springframework.data.jpa.repository.Modifying
+    @Query("update Attempt a set a.sectionState = :state where a.id = :id")
+    int writeSectionState(@Param("id") String id, @Param("state") String state);
 }

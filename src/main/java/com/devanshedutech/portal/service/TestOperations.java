@@ -26,6 +26,9 @@ public class TestOperations {
     private final PortalAccess access;
     private final boolean enabled;
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private Notifier notifier;
+
     public TestOperations(AssessmentRepository tests, AttemptRepository attempts, AttemptService attemptService,
                           PortalAccess access, @Value("${app.portal.enabled:false}") boolean enabled) {
         this.tests = tests;
@@ -69,8 +72,11 @@ public class TestOperations {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     pending + (pending == 1 ? " attempt still has" : " attempts still have") + " answers to mark.");
         }
-        if (t.getResultsReleasedAt() == null) t.setResultsReleasedAt(now);
-        return tests.save(t);
+        boolean first = t.getResultsReleasedAt() == null;
+        if (first) t.setResultsReleasedAt(now);
+        Assessment saved = tests.save(t);
+        if (first && notifier != null) AttemptService.afterCommit(() -> notifier.resultsReleased(saved));
+        return saved;
     }
 
     /** Pulls results back, for the rare case they went out by mistake. */

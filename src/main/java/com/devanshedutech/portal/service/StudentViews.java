@@ -52,6 +52,8 @@ public class StudentViews {
     private final ExemptionRepository exemptions;
     private final ScoreChangeRepository changes;
     private final StudentProfileRepository profiles;
+    @org.springframework.beans.factory.annotation.Autowired @org.springframework.context.annotation.Lazy
+    private StudentExtras extras;
 
     public StudentViews(PortalAccess access, AttemptService attemptService, Leaderboards leaderboards,
                         CourseRepository courses, BatchRepository batches, TestSeriesRepository seriesRepo,
@@ -347,6 +349,11 @@ public class StudentViews {
                         "courseId", t.getCourseId(), "allowedTools", config.allowedTools(),
                         "strikeThreshold", config.strikeThresholdOr(3)),
                 "sections", attemptService.frozenOf(a).sections(),
+                // Sections with their own limit: when each closes, on the server's clock.
+                "sectionTimers", attemptService.sectionView(a, attemptService.frozenOf(a), now()),
+                "clipboardAllowed", Boolean.TRUE.equals(a.getClipboardAllowed()),
+                "bookmarks", extras.bookmarked(a.getUserId()),
+                "hints", extras.hintsOn(a, t),
                 "answers", saved,
                 "startedAt", a.getStartedAt(),
                 "deadlineAt", a.getDeadlineAt(),
@@ -393,6 +400,7 @@ public class StudentViews {
                 .collect(Collectors.toMap(AttemptAnswer::getQuestionId, x -> x, (x, y) -> x));
 
         Map<String, double[]> topics = new LinkedHashMap<>();
+        Map<String, Long> timeSpent = attemptService.timePerSection(a);
         List<Map<String, Object>> sections = new ArrayList<>();
         for (Paper.FrozenSection s : attemptService.frozenOf(a).sections()) {
             List<Map<String, Object>> qs = new ArrayList<>();
@@ -428,7 +436,8 @@ public class StudentViews {
                                 "tolerance", key.tolerance(), "accepted", key.accepted()) : null,
                         "explanation", solutions && key != null ? key.explanation() : null));
             }
-            sections.add(obj("title", s.title(), "awarded", Scoring.round(got), "max", Scoring.round(max), "questions", qs));
+            sections.add(obj("title", s.title(), "awarded", Scoring.round(got), "max", Scoring.round(max),
+                    "seconds", timeSpent.get(s.id()), "questions", qs));
         }
         out.put("released", true);
         out.put("score", a.getScore());
@@ -449,6 +458,8 @@ public class StudentViews {
                 && a.getId().equals(java.util.Optional.ofNullable(leaderboards.rankedAttempt(t,
                         attempts.findByTestIdAndUserIdOrderByAttemptNumberAsc(t.getId(), student.getId())))
                         .map(Attempt::getId).orElse(null));
+        out.put("reviews", extras.reviewsOf(a.getId()));
+        out.put("bookmarks", extras.bookmarked(student.getId()));
         out.put("ranked", counts);
         out.put("rank", counts ? leaderboards.forTest(t, student.getId(), null) : null);
         out.put("batchRank", counts && a.getBatchId() != null ? leaderboards.forTest(t, student.getId(), a.getBatchId()) : null);

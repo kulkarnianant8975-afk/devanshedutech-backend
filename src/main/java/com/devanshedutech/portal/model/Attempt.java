@@ -95,6 +95,14 @@ public class Attempt {
     @Column(name = "voided", nullable = false)
     private Boolean voided;
 
+    /** Which section the student is in and how long each has had. JSON of AttemptService.SectionState. */
+    @Column(name = "section_state", columnDefinition = "TEXT")
+    private String sectionState;
+
+    /** True when an approved accommodation lets this student use the clipboard in a strict exam. */
+    @Column(name = "clipboard_allowed")
+    private Boolean clipboardAllowed;
+
     @Version
     @Column(name = "lock_version")
     private Long lockVersion;
