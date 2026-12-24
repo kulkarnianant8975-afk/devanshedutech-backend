@@ -52,6 +52,8 @@ class EndpointProtectionTest {
             // the app secret before anything is read — a stronger guarantee than a role check,
             // since it proves who sent the request rather than who was logged in.
             "WhatsAppWebhookController#receive",
+            // Student sign-in: the same reasoning as the staff login above.
+            "PortalAuthController#login",
             // Compatibility refusal only: always returns 503, takes no payment and changes no state.
             "PaidDemoAvailabilityController#checkout"
     );

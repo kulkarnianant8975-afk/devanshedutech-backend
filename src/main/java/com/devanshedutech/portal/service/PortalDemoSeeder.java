@@ -1,0 +1,289 @@
+package com.devanshedutech.portal.service;
+
+import com.devanshedutech.model.Batch;
+import com.devanshedutech.model.Course;
+import com.devanshedutech.model.Lead;
+import com.devanshedutech.model.Role;
+import com.devanshedutech.model.User;
+import com.devanshedutech.model.crm.Stage;
+import com.devanshedutech.portal.model.Assessment;
+import com.devanshedutech.portal.model.Attempt;
+import com.devanshedutech.portal.model.Exemption;
+import com.devanshedutech.portal.model.Paper;
+import com.devanshedutech.portal.model.Question;
+import com.devanshedutech.portal.model.StaffScope;
+import com.devanshedutech.portal.model.TestSeries;
+import com.devanshedutech.portal.repo.ExemptionRepository;
+import com.devanshedutech.portal.repo.StaffScopeRepository;
+import com.devanshedutech.repository.BatchRepository;
+import com.devanshedutech.repository.CourseRepository;
+import com.devanshedutech.repository.LeadRepository;
+import com.devanshedutech.repository.UserRepository;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.ApplicationArguments;
+import org.springframework.boot.ApplicationRunner;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.core.annotation.Order;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Component;
+
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+
+/**
+ * Synthetic students, questions and tests for a developer's machine.
+ *
+ * <p>Runs only when {@code PORTAL_DEMO_DATA=true} and the database is local. It builds the
+ * worked example the ranking rules are checked against: two batches, tied scores, a missed
+ * test, an exemption and an approved regrade. Every name starts with "Demo" and every sign-in
+ * is printed to the log, so nothing here can be mistaken for a real student.</p>
+ */
+@Slf4j
+@Component
+@Order(50)
+@ConditionalOnProperty(name = "app.portal.demo-data", havingValue = "true")
+public class PortalDemoSeeder implements ApplicationRunner {
+
+    static final String COURSE_ID = "demo-python-course";
+    static final String STUDENT_PASSWORD = "student123";
+    static final String STAFF_PASSWORD = "instructor123";
+
+    private final CourseRepository courses;
+    private final BatchRepository batches;
+    private final LeadRepository leads;
+    private final UserRepository users;
+    private final StaffScopeRepository scopes;
+    private final ExemptionRepository exemptions;
+    private final StudentAccounts accounts;
+    private final TestBuilder builder;
+    private final TestOperations operations;
+    private final AttemptService attemptService;
+    private final PasswordEncoder passwordEncoder;
+    private final String databaseUrl;
+    private final boolean portalEnabled;
+
+    public PortalDemoSeeder(CourseRepository courses, BatchRepository batches, LeadRepository leads, UserRepository users,
+                            StaffScopeRepository scopes, ExemptionRepository exemptions, StudentAccounts accounts,
+                            TestBuilder builder, TestOperations operations, AttemptService attemptService,
+                            PasswordEncoder passwordEncoder,
+                            @Value("${spring.datasource.url:}") String databaseUrl,
+                            @Value("${app.portal.enabled:false}") boolean portalEnabled) {
+        this.courses = courses;
+        this.batches = batches;
+        this.leads = leads;
+        this.users = users;
+        this.scopes = scopes;
+        this.exemptions = exemptions;
+        this.accounts = accounts;
+        this.builder = builder;
+        this.operations = operations;
+        this.attemptService = attemptService;
+        this.passwordEncoder = passwordEncoder;
+        this.databaseUrl = databaseUrl;
+        this.portalEnabled = portalEnabled;
+    }
+
+    /** Demo data belongs on a developer's machine. A hosted database is refused outright. */
+    static boolean isLocal(String url) {
+        return url != null && (url.contains("localhost") || url.contains("127.0.0.1") || url.startsWith("jdbc:h2:"));
+    }
+
+    @Override
+    public void run(ApplicationArguments args) {
+        if (!portalEnabled) return;
+        if (!isLocal(databaseUrl)) {
+            log.error("PORTAL_DEMO_DATA is set but the database is not local. No demo data was written.");
+            return;
+        }
+        if (courses.findById(COURSE_ID).isPresent()) {
+            log.info("Portal demo data is already present.");
+            return;
+        }
+        try {
+            seed();
+        } catch (RuntimeException e) {
+            log.error("Could not write the portal demo data", e);
+        }
+    }
+
+    private void seed() {
+        Course course = courses.save(Course.builder().id(COURSE_ID).name("Demo: Python Programming")
+                .description("Synthetic course for trying the student portal.").duration("3 Months")
+                .category("Programming").level("Beginner").slug("demo-python-programming").build());
+        Batch morning = batch(course, "Demo Morning");
+        Batch evening = batch(course, "Demo Evening");
+
+        User instructor = staff("instructor@demo.local", "Demo Instructor", Role.INSTRUCTOR);
+        scopes.save(StaffScope.builder().id(UUID.randomUUID().toString()).userId(instructor.getId()).courseId(course.getId()).build());
+        staff("admin@demo.local", "Demo Admin", Role.ADMIN);
+        String by = instructor.getId();
+
+        User asha = student("Demo Asha", "9000000001", course, morning, by);
+        User bala = student("Demo Bala", "9000000002", course, morning, by);
+        User chitra = student("Demo Chitra", "9000000003", course, evening, by);
+        User dev = student("Demo Dev", "9000000004", course, evening, by);
+        User esha = student("Demo Esha", "9000000005", course, evening, by);
+
+        // ---- the ranked series, already sat
+        TestSeries weekly = builder.saveSeries(null, new TestBuilder.SeriesInput(course.getId(), null,
+                "Weekly tests", "One short test a week. Counts towards your course rank.", "Core Python", null, "MEDIUM", "DRAFT"), by);
+        Question a1 = choice(course, "List indexing", "Lists", "What does [10, 20, 30][-1] give?",
+                new String[]{"10", "30", "An error"}, "b", "A negative index counts from the end.", by);
+        Question a2 = choice(course, "Loop count", "Loops", "How many times does `for i in range(2, 8, 2)` run?",
+                new String[]{"3", "4", "6"}, "a", "It visits 2, 4 and 6.", by);
+        Question b1 = choice(course, "Dictionary lookup", "Dictionaries", "Which call returns None instead of raising for a missing key?",
+                new String[]{"d.get(k)", "d[k]", "d.pop(k)"}, "a", "get() takes an optional default.", by);
+        Question b2 = choice(course, "String method", "Strings", "Which gives 'Hello'?",
+                new String[]{"'hello'.capitalize()", "'hello'.upper()", "'hello'.title()"}, "a",
+                "capitalize() upper-cases the first letter only.", by);
+        Instant now = Instant.now();
+        Assessment t1 = published(weekly, "Week 1: lists and loops", "STANDARD", now.plusSeconds(600), null, 900, by, a1, a2);
+        Assessment t2 = published(weekly, "Week 2: dictionaries and strings", "STANDARD", now.plusSeconds(600), null, 900, by, b1, b2);
+
+        sit(asha, t1, a1, "b", a2, "a");
+        sit(bala, t1, a1, "b", a2, "c");
+        sit(chitra, t1, a1, "b", a2, "b");
+        sit(dev, t1, a1, "b", a2, "a");
+        // Esha misses week 1.
+        sit(asha, t2, b1, "a", b2, "b");
+        sit(bala, t2, b1, "a", b2, "a");
+        sit(chitra, t2, b1, "a", b2, "c");
+        sit(esha, t2, b1, "a", b2, "a");
+        exemptions.save(Exemption.builder().id(UUID.randomUUID().toString()).testId(t2.getId()).userId(dev.getId())
+                .reason("Medical appointment, letter on file").createdById(by).createdAt(now).build());
+        operations.close(t1.getId());
+        operations.release(t1.getId());
+        operations.close(t2.getId());
+        operations.release(t2.getId());
+        // The approved regrade: 'hello'.title() also gives 'Hello', so option C is accepted.
+        attemptService.regradeQuestion(t2.getId(), b2.getId(),
+                new Paper.Key(List.of("c"), null, null, null, null,
+                        "Both capitalize() and title() give 'Hello' for a single word; the key was corrected to C after review.", null, null),
+                "Answer key corrected after a student's review request: option C is right.", by);
+
+        // ---- an open mixed test
+        TestSeries mixed = builder.saveSeries(null, new TestBuilder.SeriesInput(course.getId(), null,
+                "Mixed assessments", "Every question type in one paper.", "Core Python", null, "MEDIUM", "DRAFT"), by);
+        List<Question> paper = new ArrayList<>();
+        paper.add(choice(course, "Mutable types", "Data types", "Which of these is mutable?",
+                new String[]{"tuple", "list", "str"}, "b", "Lists can be changed in place.", by));
+        paper.add(builder.saveQuestion(null, new TestBuilder.QuestionInput(course.getId(), "MULTIPLE_CHOICE", "Falsy values", "Core Python",
+                "Data types", "truthiness", "MEDIUM", "ACTIVE",
+                new Paper.Body("Select every value that is falsy in Python.", List.of(new Paper.Option("a", "0"),
+                        new Paper.Option("b", "[]"), new Paper.Option("c", "'0'"), new Paper.Option("d", "None")), null, null, null, null),
+                new Paper.Key(List.of("a", "b", "d"), null, null, null, null, "A non-empty string is truthy, even '0'.", null, null), 6.0), by));
+        paper.add(builder.saveQuestion(null, new TestBuilder.QuestionInput(course.getId(), "NUMERIC", "Floor division", "Core Python",
+                "Operators", null, "EASY", "ACTIVE",
+                new Paper.Body("What is the value of 17 // 5 + 17 % 5?", null, null, null, null, null),
+                new Paper.Key(null, 5.0, 0.0, null, null, "17 // 5 is 3 and 17 % 5 is 2.", null, null), 2.0), by));
+        paper.add(builder.saveQuestion(null, new TestBuilder.QuestionInput(course.getId(), "OUTPUT_PREDICTION", "Slicing output", "Core Python",
+                "Strings", null, "MEDIUM", "ACTIVE",
+                new Paper.Body("What does this print?", null, "word = 'Parbhani'\nprint(word[:3])\nprint(len(word))", "python", null, null),
+                new Paper.Key(null, null, null, List.of("Par\n8"), true, "Slicing stops before index 3; the word has 8 letters.", null, null), 3.0), by));
+        paper.add(builder.saveQuestion(null, new TestBuilder.QuestionInput(course.getId(), "SHORT_ANSWER", "Keyword", "Core Python",
+                "Functions", null, "EASY", "ACTIVE",
+                new Paper.Body("Which keyword sends a value back from a function?", null, null, null, null, null),
+                new Paper.Key(null, null, null, List.of("return"), false, "return ends the function and gives the value to the caller.", null, null), 2.0), by));
+        paper.add(builder.saveQuestion(null, new TestBuilder.QuestionInput(course.getId(), "DEBUGGING", "Fix the average", "Core Python",
+                "Debugging", null, "HARD", "ACTIVE",
+                new Paper.Body("This function should return the average of a list but crashes on an empty list. Explain the bug and write the fix.",
+                        null, "def average(numbers):\n    return sum(numbers) / len(numbers)", "python", null, null),
+                new Paper.Key(null, null, null, null, null, "Dividing by len([]) is a ZeroDivisionError. Return 0 (or None) when the list is empty.",
+                        null, "2 marks for naming the error, 3 for a working guard."), 5.0), by));
+        Paper.Config mixedConfig = new Paper.Config("Data types, operators, strings, functions and debugging.",
+                "A pen and paper. No other websites or apps.", "Stay on this page until you submit.",
+                40.0, "FIRST", false, false, 3, false, true, true,
+                List.of(new Paper.Section("s1", "Quick questions", null, true, paper.subList(0, 5).stream()
+                                .map(q -> new Paper.Item(q.getId(), q.getDefaultMarks(), 0.5, "MULTIPLE_CHOICE".equals(q.getType()) ? "PROPORTIONAL" : null)).toList()),
+                        new Paper.Section("s2", "Written", null, false,
+                                List.of(new Paper.Item(paper.get(5).getId(), 5.0, 0.0, null)))));
+        builder.publish(builder.saveTest(null, new TestBuilder.TestInput(mixed.getId(), "Week 3: mixed quiz", "TOPIC_QUIZ", "STANDARD",
+                now.minusSeconds(3600), now.plusSeconds(7 * 86400L), 1200, 1, null, 1.0, true, false, mixedConfig), by).getId());
+
+        // ---- a strict mock that opens tomorrow
+        Paper.Config strict = new Paper.Config("Everything from weeks 1 to 3.", "None.",
+                "Fullscreen is required. Leaving the page is recorded and reviewed by your instructor.",
+                50.0, "FIRST", true, true, 3, false, true, true,
+                List.of(new Paper.Section("s1", "Section A", null, true, List.of(
+                        new Paper.Item(a1.getId(), 4.0, 1.0, null), new Paper.Item(b1.getId(), 4.0, 1.0, null),
+                        new Paper.Item(paper.get(2).getId(), 2.0, 0.5, null)))));
+        builder.publish(builder.saveTest(null, new TestBuilder.TestInput(mixed.getId(), "Mock exam 1", "MOCK", "STRICT",
+                now.plusSeconds(86400), now.plusSeconds(2 * 86400L), 1800, 1, now.plusSeconds(3 * 86400L), 2.0, true, false, strict), by).getId());
+
+        // ---- practice
+        TestSeries practice = builder.saveSeries(null, new TestBuilder.SeriesInput(course.getId(), null,
+                "Daily practice", "Short, unranked, with explanations.", "Core Python", null, "EASY", "DRAFT"), by);
+        Paper.Config practiceConfig = new Paper.Config("Lists and strings.", "Anything you like.", null, 40.0, "FIRST",
+                true, true, 3, false, true, true,
+                List.of(new Paper.Section("s1", "Strings", null, false, List.of(
+                        new Paper.Item(a1.getId(), 1.0, 0.0, null), new Paper.Item(b2.getId(), 1.0, 0.0, null),
+                        new Paper.Item(paper.get(3).getId(), 1.0, 0.0, null)))));
+        builder.publish(builder.saveTest(null, new TestBuilder.TestInput(practice.getId(), "Practice: lists and strings", "DAILY_PRACTICE", "PRACTICE",
+                null, null, 600, 20, null, 1.0, false, true, practiceConfig), by).getId());
+
+        log.warn("""
+
+                ---------------------------------------------------------------
+                 PORTAL DEMO DATA WRITTEN (development only)
+                 Students  9000000001 .. 9000000005   password  {}
+                 Staff     instructor@demo.local      password  {}
+                           admin@demo.local           password  {}
+                ---------------------------------------------------------------""",
+                STUDENT_PASSWORD, STAFF_PASSWORD, STAFF_PASSWORD);
+    }
+
+    private Batch batch(Course course, String name) {
+        return batches.save(Batch.builder().id(UUID.randomUUID().toString()).courseId(course.getId()).courseName(course.getName())
+                .name(name).startDate(LocalDate.now().plusDays(30)).timing("7:00 to 8:30").status("OPEN").build());
+    }
+
+    private User staff(String email, String name, Role role) {
+        User u = users.findByEmailIgnoreCase(email).orElseGet(() -> User.builder().id(UUID.randomUUID().toString())
+                .email(email).displayName(name).active(true).build());
+        u.setPassword(passwordEncoder.encode(STAFF_PASSWORD));
+        u.setRole(role);
+        return users.save(u);
+    }
+
+    private User student(String name, String mobile, Course course, Batch batch, String by) {
+        Lead lead = leads.save(Lead.builder().id(UUID.randomUUID().toString()).fullName(name).mobileNumber(mobile)
+                .stage(Stage.ENROLLED).courseId(course.getId()).courseInterested(course.getName()).build());
+        User user = accounts.createFromLead(lead.getId(), null, by).user();
+        user.setPassword(passwordEncoder.encode(STUDENT_PASSWORD));
+        users.save(user);
+        accounts.enrol(user.getId(), course.getId(), batch.getId(), "PAID", "ACTIVE", null, by);
+        return user;
+    }
+
+    private Question choice(Course course, String title, String topic, String prompt, String[] options, String correct,
+                            String explanation, String by) {
+        List<Paper.Option> list = new ArrayList<>();
+        for (int i = 0; i < options.length; i++) list.add(new Paper.Option(String.valueOf((char) ('a' + i)), options[i]));
+        return builder.saveQuestion(null, new TestBuilder.QuestionInput(course.getId(), "SINGLE_CHOICE", title, "Core Python", topic,
+                null, "EASY", "ACTIVE", new Paper.Body(prompt, list, null, null, null, null),
+                new Paper.Key(List.of(correct), null, null, null, null, explanation, null, null), 4.0), by);
+    }
+
+    private Assessment published(TestSeries series, String title, String policy, Instant closesAt, Instant opensAt,
+                                 int seconds, String by, Question... qs) {
+        List<Paper.Item> items = new ArrayList<>();
+        for (Question q : qs) items.add(new Paper.Item(q.getId(), 4.0, 0.0, null));
+        Paper.Config config = new Paper.Config(null, "None.", "Stay on this page until you submit.", 40.0, "FIRST",
+                false, false, 3, false, true, true, List.of(new Paper.Section("s1", "Section A", null, true, items)));
+        Assessment t = builder.saveTest(null, new TestBuilder.TestInput(series.getId(), title, "TOPIC_QUIZ", policy,
+                opensAt, closesAt, seconds, 1, null, 1.0, true, false, config), by);
+        return builder.publish(t.getId());
+    }
+
+    private void sit(User student, Assessment t, Question q1, String a1, Question q2, String a2) {
+        Attempt a = attemptService.start(student, t.getId(), false).attempt();
+        attemptService.save(student, a.getId(), a.getLeaseId(), List.of(
+                new AttemptService.SaveItem(q1.getId(), 1, new Paper.Response(List.of(a1), null, null), false, true),
+                new AttemptService.SaveItem(q2.getId(), 1, new Paper.Response(List.of(a2), null, null), false, true)));
+        attemptService.submit(student, a.getId(), a.getLeaseId());
+    }
+}

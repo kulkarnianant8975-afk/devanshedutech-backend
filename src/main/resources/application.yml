@@ -212,6 +212,14 @@ app:
     # Anyone who registered while it was open holds the NONE role and has no access.
     self-registration-enabled: ${SELF_REGISTRATION_ENABLED:false}
 
+  # Student assessment portal. Off until PORTAL_ENABLED=true: with it unset every /api/portal
+  # request answers 404, as if the feature were not deployed. See PORTAL.md.
+  portal:
+    enabled: ${PORTAL_ENABLED:false}
+    # Synthetic students, questions and tests for development. Never set this in production.
+    demo-data: ${PORTAL_DEMO_DATA:false}
+    sweep-ms: ${PORTAL_SWEEP_MS:20000}
+
 # Cloudinary CDN Configuration
 cloudinary:
   cloud-name: ${CLOUDINARY_CLOUD_NAME:your_cloud_name}

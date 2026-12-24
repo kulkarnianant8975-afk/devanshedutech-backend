@@ -34,6 +34,18 @@ public enum Role {
     /** Read-only across the pipeline and reports. Cannot change anything. */
     VIEWER("Viewer", 20),
 
+    /** Builds, runs and marks tests for the courses assigned to them. No access to the pipeline. */
+    INSTRUCTOR("Instructor", 30),
+
+    /** Marks answers and handles score reviews for the courses assigned to them. */
+    REVIEWER("Reviewer", 25),
+
+    /**
+     * A learner with a portal login. Holds no staff permission at all: everything a student may
+     * do is decided by their enrolments, never by this role's rank.
+     */
+    STUDENT("Student", 5),
+
     /** Not a staff account. No access to anything beyond signing in. */
     NONE("No access", 0);
 
@@ -60,7 +72,7 @@ public enum Role {
 
     /** True for roles that work the pipeline at all. */
     public boolean isStaff() {
-        return this != NONE;
+        return this != NONE && this != STUDENT;
     }
 
     /**

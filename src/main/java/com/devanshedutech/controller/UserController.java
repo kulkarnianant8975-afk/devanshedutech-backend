@@ -84,11 +84,15 @@ public class UserController {
         access.require(auth, Permission.USER_VIEW);
         Role actorRole = access.roleOf(auth);
 
+        // Student logins live in the same table but are not colleagues: they are managed from
+        // the Tests section, and must never appear in the team list or its role dropdown.
         List<UserResponse> users = userRepository.findAllByOrderByDisplayNameAsc().stream()
+                .filter(u -> u.role() != Role.STUDENT)
                 .map(this::toResponse)
                 .toList();
 
         List<RoleOption> roles = Arrays.stream(Role.values())
+                .filter(r -> r != Role.STUDENT)
                 .map(r -> RoleOption.builder()
                         .value(r)
                         .label(r.getLabel())
@@ -365,6 +369,9 @@ public class UserController {
             case MANAGER -> "Sees every lead, reassigns work, reads the team scorecard.";
             case SALES_EXECUTIVE -> "Works their own leads. The counsellor role.";
             case VIEWER -> "Read-only across the pipeline and reports.";
+            case INSTRUCTOR -> "Builds, runs and marks tests for their assigned courses.";
+            case REVIEWER -> "Marks answers and handles score reviews for their assigned courses.";
+            case STUDENT -> "A learner's portal login. Created from an enrolment, not here.";
             case NONE -> "Can sign in but has no access. Legacy sign-ups land here.";
         };
     }

@@ -72,7 +72,7 @@ public class SecurityConfig {
                 // to null opts out of the deferred loading and issues the cookie on every request.
                 .csrfTokenRequestHandler(eagerCsrfTokenHandler())
                 .ignoringRequestMatchers("/api/chat", "/api/leads", "/api/messages", "/api/auth/login",
-                                         "/api/auth/register",
+                                         "/api/auth/register", "/api/auth/student/login",
                                          // Meta cannot carry our CSRF token. It proves itself
                                          // with an HMAC signature over the body instead, which
                                          // is a stronger check than CSRF gives us here.

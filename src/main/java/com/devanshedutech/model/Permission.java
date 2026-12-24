@@ -42,5 +42,12 @@ public enum Permission {
     /** Change system settings and integration configuration. */
     SETTINGS_MANAGE,
     /** Read the audit trail. */
-    AUDIT_VIEW
+    AUDIT_VIEW,
+
+    /** See tests, attempts, results and the live exam monitor. */
+    ASSESSMENT_VIEW,
+    /** Write questions, build and publish tests, release results, grant extra time. */
+    ASSESSMENT_MANAGE,
+    /** Mark manually reviewed answers and approve regrades. */
+    ASSESSMENT_GRADE
 }

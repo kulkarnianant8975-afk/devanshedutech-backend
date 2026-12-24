@@ -1,0 +1,179 @@
+package com.devanshedutech.portal.web;
+
+import com.devanshedutech.controller.RateLimiter;
+import com.devanshedutech.model.User;
+import com.devanshedutech.portal.model.Assessment;
+import com.devanshedutech.portal.model.Attempt;
+import com.devanshedutech.portal.model.Enrolment;
+import com.devanshedutech.portal.service.AttemptService;
+import com.devanshedutech.portal.service.Leaderboards;
+import com.devanshedutech.portal.service.PortalAccess;
+import com.devanshedutech.portal.service.PortalProblem;
+import com.devanshedutech.portal.service.StudentAccounts;
+import com.devanshedutech.portal.service.StudentViews;
+import org.springframework.http.HttpStatus;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
+import java.util.Map;
+
+/**
+ * The student's side of the portal. Every method starts by establishing who is asking, and
+ * every attempt is looked up through its owner, so one student's id never opens another's work.
+ */
+@RestController
+@RequestMapping("/api/portal")
+@PreAuthorize("hasRole('STUDENT')")
+public class StudentController {
+
+    private static final String LEASE = "X-Attempt-Lease";
+
+    private final PortalAccess access;
+    private final StudentViews views;
+    private final AttemptService attempts;
+    private final Leaderboards leaderboards;
+    private final StudentAccounts accounts;
+    private final RateLimiter rateLimiter;
+
+    public StudentController(PortalAccess access, StudentViews views, AttemptService attempts,
+                             Leaderboards leaderboards, StudentAccounts accounts, RateLimiter rateLimiter) {
+        this.access = access;
+        this.views = views;
+        this.attempts = attempts;
+        this.leaderboards = leaderboards;
+        this.accounts = accounts;
+        this.rateLimiter = rateLimiter;
+    }
+
+    public record PasswordRequest(String current, String next) {}
+    public record StartRequest(Boolean takeover) {}
+    public record SaveRequest(List<AttemptService.SaveItem> items) {}
+    public record EventRequest(String type, Long durationMs, String detail) {}
+
+    @GetMapping("/me")
+    public Map<String, Object> me(Authentication auth) {
+        return views.me(access.requireStudent(auth));
+    }
+
+    @PostMapping("/password")
+    public Map<String, Object> password(@RequestBody PasswordRequest body, Authentication auth) {
+        User student = access.requireStudent(auth);
+        accounts.changeOwnPassword(student, body.current(), body.next());
+        return views.me(student);
+    }
+
+    @GetMapping("/dashboard")
+    public Map<String, Object> dashboard(Authentication auth) {
+        return views.dashboard(access.requireStudent(auth));
+    }
+
+    @GetMapping("/courses/{course}")
+    public Map<String, Object> course(@PathVariable String course, Authentication auth) {
+        return views.course(access.requireStudent(auth), course);
+    }
+
+    @GetMapping("/courses/{course}/rankings")
+    public Map<String, Object> rankings(@PathVariable String course, Authentication auth) {
+        return views.rankings(access.requireStudent(auth), course);
+    }
+
+    @GetMapping("/tests/{id}")
+    public Map<String, Object> test(@PathVariable String id, Authentication auth) {
+        return views.testDetails(access.requireStudent(auth), id);
+    }
+
+    @GetMapping("/tests/{id}/leaderboard")
+    public Leaderboards.Board leaderboard(@PathVariable String id, @RequestParam(defaultValue = "course") String scope,
+                                          Authentication auth) {
+        User student = access.requireStudent(auth);
+        Assessment t = attempts.requireVisibleTest(student.getId(), id);
+        Enrolment e = access.requireEnrolment(student.getId(), t.getCourseId());
+        return leaderboards.forTest(t, student.getId(), "batch".equalsIgnoreCase(scope) ? e.getBatchId() : null);
+    }
+
+    /** Starts the test, or carries on with the attempt already open. */
+    @PostMapping("/tests/{id}/attempts")
+    public Map<String, Object> start(@PathVariable String id, @RequestBody(required = false) StartRequest body,
+                                     Authentication auth) {
+        User student = access.requireStudent(auth);
+        limit("start", student, 20);
+        AttemptService.Started started = attempts.start(student, id, body != null && Boolean.TRUE.equals(body.takeover()));
+        Map<String, Object> paper = views.paper(started.attempt());
+        paper.put("resumed", started.resumed());
+        return paper;
+    }
+
+    /** The paper while it is being sat; the receipt once it is in. */
+    @GetMapping("/attempts/{id}")
+    public Map<String, Object> attempt(@PathVariable String id, @RequestHeader(value = LEASE, required = false) String lease,
+                                       Authentication auth) {
+        User student = access.requireStudent(auth);
+        Attempt a = attempts.requireOwn(student, id);
+        if (!a.isInProgress()) return views.receipt(a);
+        return views.paper(attempts.requireWritable(student, id, lease));
+    }
+
+    @PutMapping("/attempts/{id}/answers")
+    public Map<String, Object> save(@PathVariable String id, @RequestHeader(value = LEASE, required = false) String lease,
+                                    @RequestBody SaveRequest body, Authentication auth) {
+        User student = access.requireStudent(auth);
+        limit("save", student, 240);
+        List<AttemptService.Saved> saved = attempts.save(student, id, lease, body.items());
+        Attempt a = attempts.requireOwn(student, id);
+        return Map.of("saved", saved, "serverNow", access.clock().instant(), "deadlineAt", a.getDeadlineAt());
+    }
+
+    @PostMapping("/attempts/{id}/events")
+    public AttemptService.EventResult event(@PathVariable String id, @RequestHeader(value = LEASE, required = false) String lease,
+                                            @RequestBody EventRequest body, Authentication auth) {
+        User student = access.requireStudent(auth);
+        limit("event", student, 60);
+        return attempts.event(student, id, lease, body.type(), body.durationMs(), body.detail());
+    }
+
+    /** Keeps the lease alive and tells the browser the real time left, extra time included. */
+    @PostMapping("/attempts/{id}/heartbeat")
+    public Map<String, Object> heartbeat(@PathVariable String id, @RequestHeader(value = LEASE, required = false) String lease,
+                                         Authentication auth) {
+        User student = access.requireStudent(auth);
+        limit("heartbeat", student, 30);
+        Attempt a = attempts.requireWritable(student, id, lease);
+        return Map.of("serverNow", access.clock().instant(), "deadlineAt", a.getDeadlineAt(),
+                "strikes", a.getStrikes(), "status", a.getStatus());
+    }
+
+    /** Idempotent: a second press, or a retry after a lost reply, returns the same receipt. */
+    @PostMapping("/attempts/{id}/submit")
+    public Map<String, Object> submit(@PathVariable String id, @RequestHeader(value = LEASE, required = false) String lease,
+                                      Authentication auth) {
+        User student = access.requireStudent(auth);
+        try {
+            return views.receipt(attempts.submit(student, id, lease));
+        } catch (ObjectOptimisticLockingFailureException e) {
+            // The expiry job or a second press finished it a moment earlier. That one counts.
+            return views.receipt(attempts.requireOwn(student, id));
+        }
+    }
+
+    @GetMapping("/attempts/{id}/result")
+    public Map<String, Object> result(@PathVariable String id, Authentication auth) {
+        return views.result(access.requireStudent(auth), id);
+    }
+
+    private void limit(String bucket, User student, int perMinute) {
+        if (rateLimiter.exceeded("portal-" + bucket, student.getId(), perMinute)) {
+            throw new PortalProblem(HttpStatus.TOO_MANY_REQUESTS, "SLOW_DOWN", "Too many requests. Wait a few seconds.");
+        }
+    }
+}

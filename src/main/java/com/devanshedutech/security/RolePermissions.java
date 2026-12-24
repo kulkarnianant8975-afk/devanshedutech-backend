@@ -23,30 +23,38 @@ import static com.devanshedutech.model.Permission.*;
  */
 public final class RolePermissions {
 
-    private static final Map<Role, Set<Permission>> TABLE = Map.of(
+    private static final Map<Role, Set<Permission>> TABLE = Map.ofEntries(
 
-            Role.SUPER_ADMIN, EnumSet.allOf(Permission.class),
+            Map.entry(Role.SUPER_ADMIN, EnumSet.allOf(Permission.class)),
 
-            Role.ADMIN, EnumSet.of(
+            Map.entry(Role.ADMIN, EnumSet.of(
                     USER_VIEW, USER_MANAGE, ROLE_ASSIGN,
                     LEAD_VIEW_OWN, LEAD_VIEW_ALL, LEAD_CREATE, LEAD_EDIT, LEAD_ASSIGN, LEAD_DELETE,
                     REPORT_VIEW, REPORT_VIEW_TEAM,
-                    CONTENT_MANAGE, SETTINGS_MANAGE, AUDIT_VIEW),
+                    CONTENT_MANAGE, SETTINGS_MANAGE, AUDIT_VIEW,
+                    ASSESSMENT_VIEW, ASSESSMENT_MANAGE, ASSESSMENT_GRADE)),
 
-            Role.MANAGER, EnumSet.of(
+            Map.entry(Role.MANAGER, EnumSet.of(
                     USER_VIEW,
                     LEAD_VIEW_OWN, LEAD_VIEW_ALL, LEAD_CREATE, LEAD_EDIT, LEAD_ASSIGN,
-                    REPORT_VIEW, REPORT_VIEW_TEAM),
+                    REPORT_VIEW, REPORT_VIEW_TEAM,
+                    ASSESSMENT_VIEW)),
 
-            Role.SALES_EXECUTIVE, EnumSet.of(
+            Map.entry(Role.SALES_EXECUTIVE, EnumSet.of(
                     LEAD_VIEW_OWN, LEAD_CREATE, LEAD_EDIT,
-                    REPORT_VIEW),
+                    REPORT_VIEW)),
 
-            Role.VIEWER, EnumSet.of(
+            Map.entry(Role.VIEWER, EnumSet.of(
                     LEAD_VIEW_ALL,
-                    REPORT_VIEW),
+                    REPORT_VIEW)),
 
-            Role.NONE, EnumSet.noneOf(Permission.class)
+            Map.entry(Role.INSTRUCTOR, EnumSet.of(ASSESSMENT_VIEW, ASSESSMENT_MANAGE, ASSESSMENT_GRADE)),
+
+            Map.entry(Role.REVIEWER, EnumSet.of(ASSESSMENT_VIEW, ASSESSMENT_GRADE)),
+
+            Map.entry(Role.STUDENT, EnumSet.noneOf(Permission.class)),
+
+            Map.entry(Role.NONE, EnumSet.noneOf(Permission.class))
     );
 
     private RolePermissions() {}
@@ -78,6 +86,8 @@ public final class RolePermissions {
      */
     public static boolean canGrant(Role actor, Role target) {
         if (actor == null || target == null) return false;
+        // Student logins are created from an enrolment, never by editing a staff member's role.
+        if (target == Role.STUDENT) return false;
         boolean privileged = target == Role.ADMIN || target == Role.SUPER_ADMIN;
         if (privileged) {
             return has(actor, ROLE_ASSIGN_ADMIN);
