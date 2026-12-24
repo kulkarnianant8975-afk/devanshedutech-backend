@@ -98,4 +98,23 @@ class RankingTest {
         assertTrue(none.placed().isEmpty());
         assertEquals(List.of("asha"), none.unranked());
     }
+
+    @Test
+    @DisplayName("a test set for another batch is neither a miss nor an exemption")
+    void testForAnotherBatch() {
+        List<Ranking.TestRef> tests = List.of(new Ranking.TestRef("everyone", 1, true, true), new Ranking.TestRef("morning-only", 1, true, true));
+        Map<String, Map<String, Double>> percents = Map.of(
+                "everyone", Map.of("asha", 80.0, "evening-student", 80.0),
+                "morning-only", Map.of("asha", 40.0));
+        var plain = Ranking.series(tests, Set.of("asha", "evening-student"), percents, Map.of());
+        assertEquals(40.0, plain.rows().get("evening-student").percent(), "without the rule, the other batch's test counts as zero");
+
+        var fair = Ranking.series(tests, Set.of("asha", "evening-student"), percents, Map.of(), Map.of("morning-only", Set.of("evening-student")));
+        assertEquals(80.0, fair.rows().get("evening-student").percent());
+        assertEquals(0, fair.rows().get("evening-student").missed());
+        assertEquals(0, fair.rows().get("evening-student").exempt());
+        assertEquals(1, fair.rows().get("evening-student").counted());
+        assertEquals(60.0, fair.rows().get("asha").percent());
+        assertEquals(1, fair.placed().stream().filter(x -> x.userId().equals("evening-student")).findFirst().orElseThrow().rank());
+    }
 }

@@ -2,7 +2,9 @@
 -- with PORTAL_ENABLED=false the tables are simply unused and can stay.
 -- Take a database backup first.
 BEGIN;
-DROP TABLE IF EXISTS portal_score_changes, portal_exemptions, portal_integrity_events,
+DROP TABLE IF EXISTS portal_bookmarks, portal_notices, portal_reviews, portal_accommodations,
+    portal_jobs, portal_datasets,
+    portal_score_changes, portal_exemptions, portal_integrity_events,
     portal_answers, portal_attempts, portal_tests, portal_series,
     portal_question_versions, portal_questions, portal_staff_scopes,
     portal_enrolments, portal_students;

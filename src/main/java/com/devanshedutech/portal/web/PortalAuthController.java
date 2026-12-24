@@ -44,6 +44,8 @@ public class PortalAuthController {
     private final AuditService audit;
     private final RateLimiter rateLimiter;
     private final PortalFlagFilter flag;
+    @org.springframework.beans.factory.annotation.Value("${app.portal.logins-per-address-per-minute:150}")
+    private int loginsPerAddress = 150;
 
     public PortalAuthController(AuthenticationManager authenticationManager, UserRepository users,
                                 StudentAccounts accounts, StudentViews views, AuditService audit,
@@ -71,7 +73,9 @@ public class PortalAuthController {
         if (typed.isEmpty() || typed.length() > 254 || !PasswordPolicy.acceptableLogin(body.password())) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(REFUSED);
         }
-        if (rateLimiter.exceeded("student-login-ip", request.getRemoteAddr(), 20)
+        // A whole class signs in from one lab, behind one network address, in the same minute. The
+        // per-address limit has to fit that; guessing at one account is held back by the tighter limit below.
+        if (rateLimiter.exceeded("student-login-ip", rateLimiter.clientKey(request), loginsPerAddress)
                 || rateLimiter.exceeded("student-login-account", typed.toLowerCase(Locale.ROOT), 10)) {
             return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).header("Retry-After", "60")
                     .body("Too many sign-in attempts. Wait a minute and try again.");

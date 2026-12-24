@@ -221,6 +221,10 @@ app:
     sweep-ms: ${PORTAL_SWEEP_MS:20000}
     # Notices always appear inside the portal. Sending them on WhatsApp as well is off unless asked for.
     notify-whatsapp: ${PORTAL_NOTIFY_WHATSAPP:false}
+    # Student sign-ins allowed per minute from one network address. A computer lab shares one address.
+    logins-per-address-per-minute: ${PORTAL_LOGINS_PER_ADDRESS:150}
+    # Development only: extra synthetic students for the load test (see loadtest/README.md).
+    demo-load-students: ${PORTAL_DEMO_LOAD_STUDENTS:0}
     reminder-ms: ${PORTAL_REMINDER_MS:600000}
     # Integrity events (tab switches and the like) are deleted after this many days. 0 keeps them.
     integrity-retention-days: ${PORTAL_INTEGRITY_RETENTION_DAYS:180}

@@ -52,15 +52,7 @@ instructor against a local PostgreSQL (scripts kept out of the repo).
 - [x] Front end: staff Tests tab (students, question bank, builder, monitor, marking, regrade)
 - [x] Dev-only demo data; tests; build + lint green
 
-Not built yet, on purpose, and where each belongs:
-- Section timers (config field exists, not enforced) and time-per-section in results: phase 4
-- Practice extras: hints, bookmarks, personal mistake list, lesson links (no lessons exist): phase 4
-- Bulk CSV import of questions; question review workflow: phase 4
-- Screens for exemptions and for assigning instructors to courses (both work by API): phase 4
-- Accessibility exception to the strict-mode clipboard block, per student: phase 4
-- Review requests from the student's side (today: they tell the instructor): phase 4
-- WhatsApp reminders, receipts and result notices: phase 4
-- Course-wide board counts other-batch students as missing a batch-only series: fix in phase 4
+Everything this phase left for later was built in phase 4 (see below).
 
 ### Phase 2 — isolated runner, coding console, PostgreSQL lab: DONE (2026-12-24)
 - [x] `runner/`: separate service, code sandbox image, sandbox PostgreSQL, compose file, README,
@@ -74,15 +66,49 @@ Not built yet, on purpose, and where each belongs:
 - [x] `PortalLabLiveTest` (5 tests, needs `RUNNER_URL`/`RUNNER_TOKEN`), browser walk of both labs
 Open: per-course language defaults (today: per question), keyboard shortcut list in the UI.
 
-### Phase 3 — dataset viewer, notebook, guided model builder, private evaluation: NOT STARTED
-### Phase 4 — analytics, live monitor polish, appeals, notifications, accessibility, load tests: NOT STARTED
+### Phase 3 — dataset viewer, notebook, guided model builder, private evaluation: DONE (2026-12-24)
+- [x] `portal_datasets`: a CSV is split once with a fixed seed into a training part (with the
+      target), a test part (without it) and private labels that never leave the server
+- [x] Dataset viewer: paging, search, sort, filter, per-column summary and charts, all server-side
+- [x] Notebook cells run in a separate data science sandbox (`runner/sandbox-ds`, pinned
+      numpy / pandas / scikit-learn / matplotlib); state, tables, charts, tracebacks, interrupt
+- [x] Guided model builder writes ordinary scikit-learn code into the notebook
+- [x] Grading re-runs the notebook from clean, reads `predictions`, scores by row id against the
+      private labels (accuracy, F1, ROC-AUC, MAE, RMSE, R²); marks are linear between two bounds
+- [x] No uploaded or pickled model is ever loaded by the web application
+
+### Phase 4 — analytics, appeals, notifications, accessibility, load: DONE (2026-12-24)
+- [x] Section timers: a section with its own limit locks on the server's clock from when it is
+      first opened; time per section is recorded and shown with the result
+- [x] Approved adjustments per student: extra time (percent), clipboard allowed in strict exams
+- [x] Notices inside the portal (receipt, results out, opens tomorrow, closing in 3 hours,
+      review reply), each sent once; optional WhatsApp copy, off by default
+- [x] Integrity events are deleted after a retention period (180 days by default)
+- [x] Review requests: student asks after results, staff reply once, marks change only through
+      the audited marking step
+- [x] Per-test analytics, not-started list with "Excuse", formula-safe CSV export (audited)
+- [x] Question import from CSV with a preview that saves nothing
+- [x] Practice: hints on request, bookmarks, review list (bookmarks + questions that lost marks)
+- [x] Screens for instructor course assignment (admins) and exemptions
+- [x] Course-wide rank no longer counts another batch's test as a miss
+- [x] Student sign-in limit raised to fit a computer lab on one network address (150 a minute)
+- [x] Marketing tags (Google Tag Manager, Meta Pixel) are not loaded on `/portal` pages
+- [x] Accessibility pass (keyboard-only exam, dialogs keep focus, names on every control,
+      200% zoom and 360 px phone without sideways scrolling)
+- [x] Load test: `loadtest/portal-load.mjs`, results in `loadtest/README.md`
+
+Verified by 578 backend tests (0 failures, live runner tests included), 201 front-end tests,
+lint with 0 errors, production builds with the portal on and off, and browser walks of every
+phase against a local PostgreSQL and a local runner.
 
 ## Routes
 
 Student: `/portal` (dashboard), `/portal/login?next=…`, `/portal/course/:idOrSlug`,
 `/portal/course/:id/rankings`, `/portal/test/:id`, `/portal/test/:id/exam`,
-`/portal/result/:attemptId`, `/portal/password`.
-Staff: `/admin` → **Tests** (needs `ASSESSMENT_VIEW`).
+`/portal/result/:attemptId`, `/portal/review` (bookmarks and mistakes), `/portal/password`.
+Staff: `/admin` → **Tests** (needs `ASSESSMENT_VIEW`), with tabs Tests (builder, monitor,
+analysis, export), Question bank (with import), Datasets, Students (logins, adjustments,
+instructor courses) and Marking (answers to mark, review requests).
 
 ## Run it locally
 
@@ -113,9 +139,44 @@ managed device or a lockdown browser, which is a separate integration.
 - `RUNNER_URL`, `RUNNER_TOKEN` — the code runner (server side). Empty = labs off, and they say so
 - `RUNNER_GRADING_THREADS`, `RUNNER_INTERACTIVE` — how much of the runner grading and live runs may use
 - Runner's own: `RUNNER_TOKEN`, `SANDBOX_PG_PASSWORD`, `RUNNER_CONCURRENCY`, `SANDBOX_RUNTIME`
+- `PORTAL_NOTIFY_WHATSAPP` — also send notices on WhatsApp (default `false`; see limits below)
+- `PORTAL_INTEGRITY_RETENTION_DAYS` — how long integrity events are kept (default `180`, `0` = keep)
+- `PORTAL_LOGINS_PER_ADDRESS` — student sign-ins a minute from one network address (default `150`)
+- `PORTAL_REMINDER_MS`, `PORTAL_SWEEP_MS` — how often reminders and the expiry job run
+- `PORTAL_DEMO_LOAD_STUDENTS` — development only: synthetic students for the load test
+
+## Deploying (nothing is deployed yet; needs the owner's approval)
+
+1. Back up the live database.
+2. Merge both `feature/student-portal` branches; deploy the backend with `PORTAL_ENABLED=false`.
+   Hibernate adds the 18 `portal_*` tables on start; no existing table is altered. The site
+   behaves exactly as before, and every portal address answers 404.
+3. Start the runner on the VPS (`runner/README.md`): build the two sandbox images, set
+   `RUNNER_TOKEN` and `SANDBOX_PG_PASSWORD`, `docker compose up -d`, run `tests/selftest.py`.
+4. Set `PORTAL_ENABLED=true`, `RUNNER_URL`, `RUNNER_TOKEN` on the backend and restart. Give an
+   admin a look at `/admin` → Tests before students are told. Do **not** set `PORTAL_DEMO_DATA`.
+5. Rebuild the front end with `VITE_PORTAL_ENABLED=true` to show the "Student Portal" links.
+6. Create real logins from enrolled leads (Tests → Students), run one practice test with a
+   small group, then the first real test.
 
 ## Rollback
 
 Set `PORTAL_ENABLED=false` and restart the backend; rebuild the front end without
-`VITE_PORTAL_ENABLED`. The `portal_*` tables can stay, or be dropped with
-`deploy/portal-drop.sql`. Student accounts: `delete from users where role = 'STUDENT'`.
+`VITE_PORTAL_ENABLED`. Stop the runner with `docker compose down` in `runner/`. The `portal_*`
+tables can stay, or be dropped with `deploy/portal-drop.sql`.
+
+## What is left, and what was not tested
+
+- Nothing has run on the production VPS. The load figures are from a development laptop; the
+  VPS has 2 CPUs and needs its own run of the load test in a quiet hour before a big exam.
+- WhatsApp notices use ordinary messages, which WhatsApp only delivers inside a 24-hour
+  conversation window. Reaching every student needs approved message templates. Until then
+  the notices inside the portal are the reliable channel, so the WhatsApp copy stays off.
+- The primary orange button (white on `#FF6A00`) is the site's brand colour and falls short of
+  the WCAG AA contrast ratio for small text. Changing it is a brand decision, left alone here.
+- Not tested with a real screen reader (VoiceOver/NVDA) by a person; the checks were automated
+  and keyboard-only. Not tested on Safari or Firefox, or on a real low-end Android phone.
+- gVisor (a stronger sandbox runtime) is supported by the runner but was not installed or tested.
+- Per-course default programming languages and lesson links do not exist (the site has no lessons).
+- Analytics counts every student enrolled today as eligible, including those who joined after
+  a test closed.

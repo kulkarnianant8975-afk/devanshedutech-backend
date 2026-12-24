@@ -63,6 +63,17 @@ public final class Ranking {
     public static SeriesResult series(List<TestRef> tests, Set<String> students,
                                       Map<String, Map<String, Double>> percents,
                                       Map<String, Set<String>> exemptions) {
+        return series(tests, students, percents, exemptions, Map.of());
+    }
+
+    /**
+     * @param notFor test id → students the test was never set for (it belongs to another batch).
+     *               For them it is not a miss and not an exemption: it simply is not theirs.
+     */
+    public static SeriesResult series(List<TestRef> tests, Set<String> students,
+                                      Map<String, Map<String, Double>> percents,
+                                      Map<String, Set<String>> exemptions,
+                                      Map<String, Set<String>> notFor) {
         List<TestRef> counted = tests.stream().filter(t -> t.required() && t.closed()).toList();
         boolean provisional = tests.stream().anyMatch(t -> t.required() && !t.closed());
 
@@ -73,6 +84,7 @@ public final class Ranking {
             double weightSum = 0, weighted = 0;
             int taken = 0, missed = 0, exempt = 0;
             for (TestRef t : counted) {
+                if (notFor.getOrDefault(t.testId(), Set.of()).contains(student)) continue;
                 if (exemptions.getOrDefault(t.testId(), Set.of()).contains(student)) {
                     exempt++;
                     continue;

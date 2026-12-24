@@ -65,6 +65,10 @@ public class PortalDemoSeeder implements ApplicationRunner {
     private final TestOperations operations;
     private final AttemptService attemptService;
     private final PasswordEncoder passwordEncoder;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.devanshedutech.portal.repo.StudentProfileRepository profiles;
+    @Value("${app.portal.demo-load-students:0}")
+    private int loadStudents;
     @org.springframework.beans.factory.annotation.Autowired private Runner runner;
     private final String databaseUrl;
     private final boolean portalEnabled;
@@ -104,13 +108,36 @@ public class PortalDemoSeeder implements ApplicationRunner {
         }
         if (courses.findById(COURSE_ID).isPresent()) {
             log.info("Portal demo data is already present.");
-            return;
+        } else {
+            try {
+                seed();
+            } catch (RuntimeException e) {
+                log.error("Could not write the portal demo data", e);
+                return;
+            }
         }
         try {
-            seed();
+            seedLoadStudents();
         } catch (RuntimeException e) {
-            log.error("Could not write the portal demo data", e);
+            log.error("Could not write the load-test students", e);
         }
+    }
+
+    /** Synthetic students 9100000001 onwards, for the load test. Only ever on a local database. */
+    private void seedLoadStudents() {
+        if (loadStudents <= 0) return;
+        Course course = courses.findById(COURSE_ID).orElse(null);
+        if (course == null) return;
+        Batch batch = batches.findAll().stream().filter(b -> COURSE_ID.equals(b.getCourseId())).findFirst().orElse(null);
+        String by = users.findByEmailIgnoreCase("instructor@demo.local").map(User::getId).orElse("demo");
+        int made = 0;
+        for (int i = 1; i <= Math.min(loadStudents, 1000); i++) {
+            String mobile = String.valueOf(9100000000L + i);
+            if (profiles.findFirstByPhone(mobile).isPresent()) continue;
+            student(String.format("Load Student %03d", i), mobile, course, batch, by);
+            made++;
+        }
+        if (made > 0) log.warn("Portal demo: {} load-test student(s) written, 9100000001 onwards, password {}", made, STUDENT_PASSWORD);
     }
 
     private void seed() {
@@ -186,7 +213,8 @@ public class PortalDemoSeeder implements ApplicationRunner {
         paper.add(builder.saveQuestion(null, new TestBuilder.QuestionInput(course.getId(), "OUTPUT_PREDICTION", "Slicing output", "Core Python",
                 "Strings", null, "MEDIUM", "ACTIVE",
                 new Paper.Body("What does this print?", null, "word = 'Parbhani'\nprint(word[:3])\nprint(len(word))", "python", null, null),
-                new Paper.Key(null, null, null, List.of("Par\n8"), true, "Slicing stops before index 3; the word has 8 letters.", null, null), 3.0), by));
+                new Paper.Key(null, null, null, List.of("Par\n8"), true, "Slicing stops before index 3; the word has 8 letters.",
+                        "word[:3] is the first three letters. Then count every letter in the word.", null), 3.0), by));
         paper.add(builder.saveQuestion(null, new TestBuilder.QuestionInput(course.getId(), "SHORT_ANSWER", "Keyword", "Core Python",
                 "Functions", null, "EASY", "ACTIVE",
                 new Paper.Body("Which keyword sends a value back from a function?", null, null, null, null, null),
@@ -216,6 +244,16 @@ public class PortalDemoSeeder implements ApplicationRunner {
                         new Paper.Item(paper.get(2).getId(), 2.0, 0.5, null)))));
         builder.publish(builder.saveTest(null, new TestBuilder.TestInput(mixed.getId(), "Mock exam 1", "MOCK", "STRICT",
                 now.plusSeconds(86400), now.plusSeconds(2 * 86400L), 1800, 1, now.plusSeconds(3 * 86400L), 2.0, true, false, strict), by).getId());
+
+        // ---- a sectional test whose first section has its own two-minute clock
+        Paper.Config sectional = new Paper.Config("Operators, functions, data types.", "A pen and paper.", "Stay on this page until you submit.",
+                40.0, "FIRST", false, false, 3, false, true, true,
+                List.of(new Paper.Section("s1", "Speed round", 120, true, List.of(
+                                new Paper.Item(paper.get(2).getId(), 2.0, 0.0, null), new Paper.Item(paper.get(4).getId(), 2.0, 0.0, null))),
+                        new Paper.Section("s2", "Main section", null, true, List.of(
+                                new Paper.Item(paper.get(0).getId(), 4.0, 0.0, null), new Paper.Item(paper.get(1).getId(), 6.0, 0.0, "PROPORTIONAL")))));
+        builder.publish(builder.saveTest(null, new TestBuilder.TestInput(mixed.getId(), "Sectional: speed round", "SECTIONAL", "STANDARD",
+                now.minusSeconds(3600), now.plusSeconds(7 * 86400L), 900, 1, null, 1.0, false, false, sectional), by).getId());
 
         // ---- practice
         TestSeries practice = builder.saveSeries(null, new TestBuilder.SeriesInput(course.getId(), null,

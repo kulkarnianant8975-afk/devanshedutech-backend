@@ -105,6 +105,7 @@ public class Notifier {
     }
 
     public void receipt(Attempt a, Assessment t) {
+        if (t.isPractice()) return;   // practice shows its result straight away; a receipt would only be noise
         tell(a.getUserId(), "RECEIPT", a.getId(), "Submitted: " + t.getTitle(),
                 "Receipt " + a.getReceiptId() + ". Keep this number.", "/portal/result/" + a.getId());
     }

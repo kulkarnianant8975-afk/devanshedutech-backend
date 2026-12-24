@@ -43,6 +43,8 @@ public class Leaderboards {
     private final UserRepository users;
     private final AttemptService attemptService;
     private final PortalAccess access;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.devanshedutech.portal.repo.TestSeriesRepository seriesRepo;
 
     public Leaderboards(AttemptRepository attempts, EnrolmentRepository enrolments, ExemptionRepository exemptions,
                         StudentProfileRepository profiles, UserRepository users, AttemptService attemptService,
@@ -127,11 +129,26 @@ public class Leaderboards {
         Instant now = access.clock().instant();
         List<Assessment> scored = tests.stream().filter(t -> !t.isPractice() && !"DRAFT".equals(t.getStatus())).toList();
 
-        Set<String> students = enrolments.findByCourseId(courseId).stream()
+        List<Enrolment> enrolled = enrolments.findByCourseId(courseId).stream()
                 .filter(e -> !"REVOKED".equals(e.getStatus()))
                 .filter(e -> seriesBatchId == null || seriesBatchId.equals(e.getBatchId()))
-                .filter(e -> batchId == null || batchId.equals(e.getBatchId()))
-                .map(Enrolment::getUserId).collect(Collectors.toSet());
+                .filter(e -> batchId == null || batchId.equals(e.getBatchId())).toList();
+        Set<String> students = enrolled.stream().map(Enrolment::getUserId).collect(Collectors.toSet());
+
+        // On a board that spans several series, a test set for one batch only is not a miss for
+        // the students of another batch.
+        Map<String, String> batchOfSeries = new HashMap<>();
+        if (seriesRepo != null) {
+            seriesRepo.findAllById(scored.stream().map(Assessment::getSeriesId).collect(Collectors.toSet()))
+                    .forEach(s -> { if (s.getBatchId() != null) batchOfSeries.put(s.getId(), s.getBatchId()); });
+        }
+        Map<String, Set<String>> notFor = new HashMap<>();
+        for (Assessment t : scored) {
+            String only = batchOfSeries.get(t.getSeriesId());
+            if (only == null) continue;
+            notFor.put(t.getId(), enrolled.stream().filter(e -> !only.equals(e.getBatchId()))
+                    .map(Enrolment::getUserId).collect(Collectors.toSet()));
+        }
 
         List<Ranking.TestRef> refs = new ArrayList<>();
         Map<String, Map<String, Double>> percents = new HashMap<>();
@@ -152,7 +169,7 @@ public class Leaderboards {
         Map<String, Set<String>> exempt = exemptions.findByTestIdIn(scored.stream().map(Assessment::getId).toList()).stream()
                 .collect(Collectors.groupingBy(Exemption::getTestId, Collectors.mapping(Exemption::getUserId, Collectors.toSet())));
 
-        Ranking.SeriesResult result = Ranking.series(refs, students, percents, exempt);
+        Ranking.SeriesResult result = Ranking.series(refs, students, percents, exempt, notFor);
         if (result.testsCounted() == 0) {
             return Board.hidden(scope, "Ranks appear after the first test's results are released.");
         }

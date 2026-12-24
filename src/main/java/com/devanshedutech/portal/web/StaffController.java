@@ -196,6 +196,7 @@ public class StaffController {
                 "canManage", accessCan(auth, Permission.ASSESSMENT_MANAGE),
                 "canGrade", accessCan(auth, Permission.ASSESSMENT_GRADE),
                 "canManageStudents", accessCan(auth, Permission.ASSESSMENT_MANAGE),
+                "canAssignStaff", accessCan(auth, Permission.USER_MANAGE),
                 "awaitingMarking", marking,
                 "runner", runnerView(),
                 "serverNow", access.clock().instant());
