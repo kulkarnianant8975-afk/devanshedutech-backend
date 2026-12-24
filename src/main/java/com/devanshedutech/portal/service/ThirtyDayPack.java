@@ -65,6 +65,57 @@ public class ThirtyDayPack {
         }
     }
 
+    /** Whether the data files were packed into this build (usable without an instance). */
+    public static boolean dataAvailable() {
+        return new ClassPathResource(DIR + "practice_dataset.sql").exists() && new ClassPathResource(DIR + "orders_messy.csv").exists()
+                && new ClassPathResource(DIR + "ab_test.csv").exists();
+    }
+
+    /**
+     * customers, orders and employees, exactly as in the course's practice_dataset.sql, and a
+     * second copy that differs enough that an answer typed in by hand, rather than queried,
+     * does not pass.
+     */
+    public static List<Paper.Fixture> shopData() {
+        String visible = read("practice_dataset.sql");
+        String hidden = visible + """
+
+                delete from orders where order_id % 9 = 0;
+                update orders set sales_amount = sales_amount + 100 where order_id % 5 = 0;
+                update customers set city = 'Parbhani' where customer_id in (3, 9, 27);
+                update employees set salary = salary + 7000 where emp_id in (4, 7, 9);
+                insert into customers values (201, 'Zoya Khan', 'divya.gupta@example.com', 'Latur', 27, 'Consumer', '2025-01-05');
+                """;
+        return List.of(new Paper.Fixture("course", "Course practice data", visible), new Paper.Fixture("other", "A second set of data", hidden));
+    }
+
+    /** orders_messy.csv and ab_test.csv as tables. The mess is kept exactly: cleaning it is the exercise. */
+    public static List<Paper.Fixture> analysisData() {
+        StringBuilder sqlText = new StringBuilder("create table orders_messy (order_id int, order_date text, customer_id int, category text, quantity int, "
+                + "unit_price text, discount_pct int, payment_mode text, rating numeric);\n");
+        List<List<String>> messy = Csv.parse(read("orders_messy.csv"));
+        for (List<String> r : messy.subList(1, messy.size())) {
+            if (r.size() < 9) continue;
+            sqlText.append("insert into orders_messy values (").append(number(r.get(0))).append(',').append(quote(r.get(1))).append(',').append(number(r.get(2))).append(',')
+                    .append(quote(r.get(3))).append(',').append(number(r.get(4))).append(',').append(quote(r.get(5))).append(',').append(number(r.get(6))).append(',')
+                    .append(quote(r.get(7))).append(',').append(number(r.get(8))).append(");\n");
+        }
+        sqlText.append("create table ab_test (visitor_id int primary key, test_group text, device text, converted int, order_value int);\n");
+        List<List<String>> ab = Csv.parse(read("ab_test.csv"));
+        for (int i = 1; i < ab.size(); i += 200) {
+            sqlText.append("insert into ab_test values ");
+            List<String> rows = new ArrayList<>();
+            for (List<String> r : ab.subList(i, Math.min(ab.size(), i + 200))) {
+                if (r.size() >= 5) rows.add("(" + number(r.get(0)) + "," + quote(r.get(1)) + "," + quote(r.get(2)) + "," + number(r.get(3)) + "," + number(r.get(4)) + ")");
+            }
+            sqlText.append(String.join(",", rows)).append(";\n");
+        }
+        String visible = sqlText.toString();
+        String hidden = visible + "delete from ab_test where visitor_id % 11 = 0;\ndelete from orders_messy where order_id % 13 = 0;\n"
+                + "insert into orders_messy values (2001, '14/02/2025', 7, ' STATIONERY ', -4, '\u20B92,250', 5, NULL, NULL);\n";
+        return List.of(new Paper.Fixture("course", "Messy orders and the A/B test", visible), new Paper.Fixture("other", "A second set of data", hidden));
+    }
+
     private TestSeries find(String courseId) {
         return seriesRepo.findByCourseIdOrderByCreatedAtAsc(courseId).stream()
                 .filter(s -> SERIES_TITLE.equals(s.getTitle())).findFirst().orElse(null);
@@ -222,17 +273,7 @@ public class ThirtyDayPack {
 
     /** customers, orders and employees, exactly as in the course's practice_dataset.sql. */
     private String shopLab(String courseId, TestSeries series, String by, List<String> notes) {
-        String visible = read("practice_dataset.sql");
-        // The second copy differs enough that an answer typed in by hand, rather than queried, does not pass.
-        String hidden = visible + """
-
-                delete from orders where order_id % 9 = 0;
-                update orders set sales_amount = sales_amount + 100 where order_id % 5 = 0;
-                update customers set city = 'Parbhani' where customer_id in (3, 9, 27);
-                update employees set salary = salary + 7000 where emp_id in (4, 7, 9);
-                insert into customers values (201, 'Zoya Khan', 'divya.gupta@example.com', 'Latur', 27, 'Consumer', '2025-01-05');
-                """;
-        List<Paper.Fixture> data = List.of(new Paper.Fixture("course", "Course practice data", visible), new Paper.Fixture("other", "A second set of data", hidden));
+        List<Paper.Fixture> data = shopData();
         List<Paper.Item> items = new ArrayList<>();
         add(items, sql(courseId, by, data, "30-day SQL: customers in Parbhani", "SQL where", "EASY", 4,
                 "Show the customer_name and age of every customer whose city is Parbhani.",
@@ -294,29 +335,7 @@ public class ThirtyDayPack {
 
     /** orders_messy.csv and ab_test.csv as tables. The mess is kept exactly: cleaning it is the exercise. */
     private String cleaningLab(String courseId, TestSeries series, String by, List<String> notes) {
-        StringBuilder sqlText = new StringBuilder("create table orders_messy (order_id int, order_date text, customer_id int, category text, quantity int, "
-                + "unit_price text, discount_pct int, payment_mode text, rating numeric);\n");
-        List<List<String>> messy = Csv.parse(read("orders_messy.csv"));
-        for (List<String> r : messy.subList(1, messy.size())) {
-            if (r.size() < 9) continue;
-            sqlText.append("insert into orders_messy values (").append(number(r.get(0))).append(',').append(quote(r.get(1))).append(',').append(number(r.get(2))).append(',')
-                    .append(quote(r.get(3))).append(',').append(number(r.get(4))).append(',').append(quote(r.get(5))).append(',').append(number(r.get(6))).append(',')
-                    .append(quote(r.get(7))).append(',').append(number(r.get(8))).append(");\n");
-        }
-        sqlText.append("create table ab_test (visitor_id int primary key, test_group text, device text, converted int, order_value int);\n");
-        List<List<String>> ab = Csv.parse(read("ab_test.csv"));
-        for (int i = 1; i < ab.size(); i += 200) {
-            sqlText.append("insert into ab_test values ");
-            List<String> rows = new ArrayList<>();
-            for (List<String> r : ab.subList(i, Math.min(ab.size(), i + 200))) {
-                if (r.size() >= 5) rows.add("(" + number(r.get(0)) + "," + quote(r.get(1)) + "," + quote(r.get(2)) + "," + number(r.get(3)) + "," + number(r.get(4)) + ")");
-            }
-            sqlText.append(String.join(",", rows)).append(";\n");
-        }
-        String visible = sqlText.toString();
-        String hidden = visible + "delete from ab_test where visitor_id % 11 = 0;\ndelete from orders_messy where order_id % 13 = 0;\n"
-                + "insert into orders_messy values (2001, '14/02/2025', 7, ' STATIONERY ', -4, '\u20B92,250', 5, NULL, NULL);\n";
-        List<Paper.Fixture> data = List.of(new Paper.Fixture("course", "Messy orders and the A/B test", visible), new Paper.Fixture("other", "A second set of data", hidden));
+        List<Paper.Fixture> data = analysisData();
         List<Paper.Item> items = new ArrayList<>();
         add(items, sql(courseId, by, data, "30-day cleaning: repeated orders", "Data cleaning", "EASY", 4,
                 "The table orders_messy has some orders entered twice. Show each order_id that appears more than once, with the number of times in a column called times.",

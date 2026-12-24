@@ -69,7 +69,7 @@ public class LabService {
                 .orElseThrow(() -> new PortalProblem(HttpStatus.NOT_FOUND, "NOT_FOUND", "That question is not on this paper."));
     }
 
-    private <T> T withPlace(java.util.function.Supplier<T> work) {
+    public <T> T withPlace(java.util.function.Supplier<T> work) {
         boolean got;
         try {
             got = places.tryAcquire(20, TimeUnit.SECONDS);

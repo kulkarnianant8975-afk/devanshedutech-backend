@@ -250,6 +250,23 @@ public class StaffInsightsController {
                 "mustChangePassword", Boolean.TRUE.equals(created.profile().getMustChangePassword()));
     }
 
+    // ------------------------------------------------------------------ practice done by a course's students
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.devanshedutech.portal.service.PracticeService practice;
+
+    /** Points and problems solved in the practice area, for the students of one course. */
+    @GetMapping("/practice")
+    public List<Map<String, Object>> practiceOf(@RequestParam String courseId, Authentication auth) {
+        access.requireCourse(auth, Permission.ASSESSMENT_VIEW, courseId);
+        Set<String> batchScope = access.batchScope(auth, courseId);
+        List<String> ids = enrolments.findByCourseId(courseId).stream()
+                .filter(e -> !"REVOKED".equals(e.getStatus()))
+                .filter(e -> batchScope == null || (e.getBatchId() != null && batchScope.contains(e.getBatchId())))
+                .map(Enrolment::getUserId).distinct().toList();
+        return practice.forStudents(ids);
+    }
+
     // ------------------------------------------------------------------ attempts to look at
 
     /**

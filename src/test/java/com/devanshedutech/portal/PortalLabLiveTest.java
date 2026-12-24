@@ -551,4 +551,104 @@ class PortalLabLiveTest {
             assertTrue(done.getScore() > 0 && done.getScore() < done.getMaxScore(), title + ": the starter earns part marks, leaving room to improve (" + done.getScore() + ")");
         }
     }
+
+    // ------------------------------------------------------------------ the practice area, against the real runner
+
+    @Autowired com.devanshedutech.portal.service.PracticeService practice;
+    @Autowired com.devanshedutech.portal.service.PracticeCatalog practiceCatalog;
+
+    @Test
+    @DisplayName("practice: every coding problem accepts its own reference; stages open as problems are solved; points add up")
+    void practiceCoding() {
+        User asha = student("Asha");
+        var python = practiceCatalog.track("python");
+        int expectedPoints = 0;
+        for (var p : practiceCatalog.problems(python)) {
+            Map<String, Object> r = practice.submit(asha, "python", p.key(), p.reference());
+            assertEquals("ACCEPTED", r.get("verdict"), p.key() + " rejected its own reference: " + r.get("feedback"));
+            assertEquals(true, r.get("firstSolve"));
+            expectedPoints += p.points();
+        }
+        Map<String, Object> home = practice.home(asha);
+        assertEquals(expectedPoints, home.get("points"));
+        assertEquals(32, home.get("solved"));
+
+        // A second student: a wrong answer earns nothing, a half-right one earns part, and the best result stays.
+        User bala = student("Bala");
+        Map<String, Object> wrong = practice.submit(bala, "python", "add-two", "print(0)\n");
+        assertTrue(List.of("WRONG", "PARTIAL").contains(wrong.get("verdict")));
+        Map<String, Object> partial = practice.submit(bala, "python", "even-odd", "print('Even')\n");
+        assertEquals("PARTIAL", partial.get("verdict"));
+        int part = (int) partial.get("earned");
+        assertTrue(part > 0 && part < 10, "part marks for the tests it passed: " + part);
+        assertEquals(part, practice.submit(bala, "python", "even-odd", "print('Odd' if int(input()) % 2 == 0 else 'Never')\n").get("earned"),
+                "a later, worse submission takes nothing away");
+        // Python is not compiled, so a typing mistake shows up when it runs: every test fails, with the error shown on the examples.
+        Map<String, Object> typo = practice.submit(bala, "python", "even-odd", "print('Even'\n");
+        assertEquals("WRONG", typo.get("verdict"));
+        assertTrue(Json.write(typo.get("feedback")).contains("SyntaxError"));
+        // A compiled language reports the compiler's message instead.
+        Map<String, Object> broken = practice.submit(bala, "c", "add-two", "#include <stdio.h>\nint main(void){ printf(\"hi\") return 0; }\n");
+        assertEquals("COMPILE_ERROR", broken.get("verdict"));
+        assertTrue(Json.write(broken.get("feedback")).contains("error"));
+        // Hidden tests say only whether they passed.
+        String feedback = Json.write(partial.get("feedback"));
+        assertFalse(feedback.contains("999999999"), "a hidden input was shown");
+
+        // Run with their own input, and against the examples.
+        assertEquals("7\n", practice.run(bala, "python", "add-two", "a, b = map(int, input().split())\nprint(a + b)\n", "3 4\n", false).get("stdout"));
+        assertEquals(2, practice.run(bala, "python", "add-two", "a, b = map(int, input().split())\nprint(a + b)\n", null, true).get("passed"));
+
+        // The same problems in the other languages, with a solution in each.
+        Map<String, String> addTwo = Map.of(
+                "c", "#include <stdio.h>\nint main(void){long a,b; if(scanf(\"%ld %ld\",&a,&b)!=2) return 1; printf(\"%ld\\n\", a+b); return 0;}\n",
+                "cpp", "#include <iostream>\nint main(){long long a,b; std::cin>>a>>b; std::cout<<a+b<<\"\\n\";}\n",
+                "java", "import java.util.*;\npublic class Main { public static void main(String[] x){ Scanner in=new Scanner(System.in); long a=in.nextLong(), b=in.nextLong(); System.out.println(a+b); } }\n",
+                "javascript", "const [a,b]=require('fs').readFileSync(0,'utf8').trim().split(/\\s+/).map(Number); console.log(a+b);\n");
+        Map<String, String> vowels = Map.of(
+                "c", "#include <stdio.h>\n#include <ctype.h>\nint main(void){int c,n=0; while((c=getchar())!=EOF){c=tolower(c); if(c=='a'||c=='e'||c=='i'||c=='o'||c=='u') n++;} printf(\"%d\\n\",n); return 0;}\n",
+                "cpp", "#include <iostream>\n#include <string>\nint main(){std::string s; std::getline(std::cin,s); int n=0; for(char ch: s){char c=tolower(ch); if(c=='a'||c=='e'||c=='i'||c=='o'||c=='u') n++;} std::cout<<n<<\"\\n\";}\n",
+                "java", "import java.util.*;\npublic class Main { public static void main(String[] x){ String s=new Scanner(System.in).nextLine().toLowerCase(); int n=0; for(char c: s.toCharArray()) if(\"aeiou\".indexOf(c)>=0) n++; System.out.println(n); } }\n",
+                "javascript", "const s=require('fs').readFileSync(0,'utf8').split('\\n')[0].toLowerCase(); console.log([...s].filter(c=>'aeiou'.includes(c)).length);\n");
+        for (String lang : List.of("c", "cpp", "java", "javascript")) {
+            User u = student("Lang " + lang);
+            assertEquals("ACCEPTED", practice.submit(u, lang, "add-two", addTwo.get(lang)).get("verdict"), lang + " add-two");
+            // count-vowels is in stage 3, which is locked for a newcomer.
+            assertEquals("LOCKED", assertThrows(PortalProblem.class, () -> practice.submit(u, lang, "count-vowels", vowels.get(lang))).code());
+        }
+        // Open stage 3 for one student per language the honest way is slow; check the language itself on a stage-1 text problem instead.
+        Map<String, String> hello = Map.of(
+                "c", "#include <stdio.h>\n#include <string.h>\nint main(void){char s[100]; if(!fgets(s,100,stdin)) return 1; s[strcspn(s,\"\\n\")]=0; printf(\"Hello, %s!\\n\",s); return 0;}\n",
+                "cpp", "#include <iostream>\n#include <string>\nint main(){std::string s; std::getline(std::cin,s); std::cout<<\"Hello, \"<<s<<\"!\\n\";}\n",
+                "java", "import java.util.*;\npublic class Main { public static void main(String[] x){ String s=new Scanner(System.in).nextLine(); System.out.println(\"Hello, \"+s+\"!\"); } }\n",
+                "javascript", "const s=require('fs').readFileSync(0,'utf8').split('\\n')[0]; console.log('Hello, '+s+'!');\n");
+        for (String lang : List.of("c", "cpp", "java", "javascript")) {
+            assertEquals("ACCEPTED", practice.submit(student("Hello " + lang), lang, "hello-name", hello.get(lang)).get("verdict"), lang + " hello-name");
+        }
+    }
+
+    @Test
+    @DisplayName("practice: every SQL problem accepts its own reference on the visible and the altered data; a lucky answer is refused")
+    void practiceSql() {
+        var sql = practiceCatalog.track("sql");
+        org.junit.jupiter.api.Assumptions.assumeTrue(sql != null, "the course data files are not in this build");
+        User asha = student("Asha");
+        for (var p : practiceCatalog.problems(sql)) {
+            Map<String, Object> r = practice.submit(asha, "sql", p.key(), p.reference());
+            assertEquals("ACCEPTED", r.get("verdict"), p.key() + " rejected its own reference: " + r.get("feedback"));
+        }
+        assertEquals(32, practice.home(asha).get("solved"));
+
+        User bala = student("Bala");
+        Map<String, Object> page = practice.problem(bala, "sql", "sql-parbhani");
+        assertTrue(Json.write(page).contains("\"customers\""), "the tables are shown");
+        assertFalse(Json.write(page).contains("Zoya Khan"), "the second data set leaked");
+        Map<String, Object> run = practice.runSql(bala, "sql", "sql-parbhani", "select count(*) from customers", false);
+        assertEquals(true, run.get("ok"));
+        assertEquals(false, practice.runSql(bala, "sql", "sql-parbhani", "delete from customers", false).get("ok"), "read-only");
+        // Right on the data he can see, wrong on the other data: a hard-coded list of the visible answer.
+        assertEquals("WRONG", practice.submit(bala, "sql", "sql-cities",
+                "select unnest(array['Delhi','Mumbai','Nagpur','Pune','Bengaluru','Hyderabad','Nanded','Parbhani']) as city").get("verdict"));
+        assertEquals("ACCEPTED", practice.submit(bala, "sql", "sql-cities", "select city from customers group by city").get("verdict"), "a different correct query is accepted");
+    }
 }

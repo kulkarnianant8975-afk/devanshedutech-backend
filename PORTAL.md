@@ -137,6 +137,24 @@ Verified by 578 backend tests (0 failures, live runner tests included), 201 fron
 lint with 0 errors, production builds with the portal on and off, and browser walks of every
 phase against a local PostgreSQL and a local runner.
 
+### Phase 5 — practice area (2026-12-24, owner's request: "like HackerRank, apart from live tests")
+- [x] Tracks: Python, Java, C, C++, JavaScript (32 problems in 4 stages, the same problems in every
+      language) and SQL (32 problems in 5 stages on the institute's practice data)
+- [x] Stages open one after another: 70% of a stage solved opens the next (6 of 8)
+- [x] Points by difficulty (10 / 20 / 30), part points for part of the tests, best result kept;
+      a leaderboard under nicknames
+- [x] Open to every student with a login; tracks that suit their course are listed first.
+      Non-coding courses (Tally, Excel, CCC, soft skills, marketing) have no practice yet, by
+      the owner's choice
+- [x] Content lives in `src/main/resources/portal-practice/` (`coding.json` is generated, with
+      its expected outputs, by `tools/practice/build_catalogue.py`; `sql.json` is written by
+      hand). Tables: `portal_practice_progress`, `portal_practice_submissions`
+- [x] `PracticeTest` (rules, no runner) and two live tests: every problem accepts its own
+      reference in the real runner; C, C++, Java and JavaScript solutions are accepted too
+Routes: `/portal/practice`, `/portal/practice/:track`, `/portal/practice/:track/:problem`.
+Not built: an editor for staff to add their own practice problems (today they are added to
+the two JSON files and shipped with a release).
+
 ## Routes
 
 Student: `/portal` (dashboard), `/portal/login?next=…`, `/portal/course/:idOrSlug`,
