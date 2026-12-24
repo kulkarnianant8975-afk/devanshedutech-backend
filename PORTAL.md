@@ -9,8 +9,8 @@ www.devanshedutech.com with `PORTAL_ENABLED=true` and the front end built with
 
 | Piece | On the server (`/srv/devanshedutech`) | Undo |
 |---|---|---|
-| Backend | image `devanshedutech-backend:20261224-portal2`, `BACKEND_TAG` in `.env` | `backups/pre-20261224-portal2/rollback.sh` (back to the first portal release); `backups/pre-20261224-portal/rollback.sh` (back to before the portal) |
-| Front end | `frontend/releases/20261224-portal2` | same scripts; `backups/pre-fe-20261224-portal/rollback.sh` for before the portal |
+| Backend | image `devanshedutech-backend:20261224-portal3`, `BACKEND_TAG` in `.env` | `backups/pre-20261224-portal3/rollback.sh` (one release back); `backups/pre-20261224-portal2/rollback.sh` (back to the first portal release); `backups/pre-20261224-portal/rollback.sh` (back to before the portal) |
+| Front end | `frontend/releases/20261224-portal3` | same scripts; `backups/pre-fe-20261224-portal/rollback.sh` for before the portal |
 | Runner | `runner/` (compose project `devansh-runner`, with `docker-compose.server.yml`) | `docker compose -f docker-compose.yml -f docker-compose.server.yml down` there |
 | Database | 18 `portal_*` tables added; dumps from before each release in `backups/pre-20261224-portal*/database.dump` | `deploy/portal-drop.sql` |
 
@@ -58,8 +58,13 @@ no real students: logins are created by staff from enrolled leads.
 - Equal scores share a rank (1, 2, 2, 4). Percentile = `100 × (people scoring strictly
   lower) ÷ (eligible people)`, one decimal.
 - Peers appear under an alias (`Learner-XXXX`); a student always sees their own row.
-- Integrity: first incident = visible warning; at the threshold the attempt is flagged for
-  instructor review. Nothing is auto-submitted unless a test turns that on and says so.
+- Integrity (owner's rule, 2026-12-24): every time a student leaves the test they are warned; at 3
+  the attempt is flagged for the instructor; **at 5 the test is submitted automatically** with what
+  was saved, which is still marked. Per test: `autoSubmitAfter` (0 = never). Only leaving counts
+  (tab or app switch, leaving fullscreen in a strict exam, a second session); a lost connection
+  or lost focus never does. Students are told before they start. Staff see it in the monitor,
+  on the attempt, and in Marking → "Students who kept leaving the test"; setting the attempt
+  aside allows a retake.
 - Question content, options, marks and keys are frozen into the attempt at start.
 
 ## Phases
