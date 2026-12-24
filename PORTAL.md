@@ -9,8 +9,8 @@ www.devanshedutech.com with `PORTAL_ENABLED=true` and the front end built with
 
 | Piece | On the server (`/srv/devanshedutech`) | Undo |
 |---|---|---|
-| Backend | image `devanshedutech-backend:20261224-portal3`, `BACKEND_TAG` in `.env` | `backups/pre-20261224-portal3/rollback.sh` (one release back); `backups/pre-20261224-portal2/rollback.sh` (back to the first portal release); `backups/pre-20261224-portal/rollback.sh` (back to before the portal) |
-| Front end | `frontend/releases/20261224-portal3` | same scripts; `backups/pre-fe-20261224-portal/rollback.sh` for before the portal |
+| Backend | image `devanshedutech-backend:20261224-portal4`, `BACKEND_TAG` in `.env` | `backups/pre-20261224-portal4/rollback.sh` (one release back); `backups/pre-20261224-portal3/rollback.sh` (two back); `backups/pre-20261224-portal2/rollback.sh` (back to the first portal release); `backups/pre-20261224-portal/rollback.sh` (back to before the portal) |
+| Front end | `frontend/releases/20261224-portal4` | same scripts; `backups/pre-fe-20261224-portal/rollback.sh` for before the portal |
 | Runner | `runner/` (compose project `devansh-runner`, with `docker-compose.server.yml`) | `docker compose -f docker-compose.yml -f docker-compose.server.yml down` there |
 | Database | 18 `portal_*` tables added; dumps from before each release in `backups/pre-20261224-portal*/database.dump` | `deploy/portal-drop.sql` |
 
@@ -66,6 +66,10 @@ no real students: logins are created by staff from enrolled leads.
   on the attempt, and in Marking → "Students who kept leaving the test"; setting the attempt
   aside allows a retake.
 - Question content, options, marks and keys are frozen into the attempt at start.
+
+- Adding students (2026-12-24): staff add a student from one form in Tests → Students (name, a mobile
+  number or email, optional batch, password made or typed); the CRM is not needed. A batch named in
+  that form is created as RUNNING so CRM follow-ups never offer it as an upcoming intake.
 
 ## Phases
 
