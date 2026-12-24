@@ -61,6 +61,77 @@ public class StudentExtras {
         return StudentViews.obj(pairs);
     }
 
+    @org.springframework.beans.factory.annotation.Autowired private com.devanshedutech.portal.repo.StudentProfileRepository profiles;
+    @org.springframework.beans.factory.annotation.Autowired private com.devanshedutech.portal.repo.EnrolmentRepository enrolments;
+    @org.springframework.beans.factory.annotation.Autowired private com.devanshedutech.repository.CourseRepository courses;
+    @org.springframework.beans.factory.annotation.Autowired private com.devanshedutech.repository.BatchRepository batches;
+    @org.springframework.beans.factory.annotation.Autowired private com.devanshedutech.repository.LeadRepository leads;
+
+    // ------------------------------------------------------------------ profile
+
+    /**
+     * The student's own page: who they are on our records, what they are enrolled in, and how
+     * they are doing. Read-only: details are corrected at the office, where they are checked.
+     * Scores count only from results that have been released, so this page can never show a
+     * mark before the result itself does.
+     */
+    @Transactional(readOnly = true)
+    public Map<String, Object> profile(User student) {
+        Instant now = now();
+        var profile = profiles.findById(student.getId()).orElse(null);
+        var lead = profile == null || profile.getLeadId() == null ? null : leads.findById(profile.getLeadId()).orElse(null);
+
+        List<Map<String, Object>> mine = new ArrayList<>();
+        for (var e : enrolments.findByUserId(student.getId())) {
+            if ("REVOKED".equals(e.getStatus())) continue;
+            var course = courses.findById(e.getCourseId()).orElse(null);
+            var batch = e.getBatchId() == null ? null : batches.findById(e.getBatchId()).orElse(null);
+            mine.add(obj("courseId", e.getCourseId(), "name", course == null ? "Course" : course.getName().trim(),
+                    "duration", course == null ? null : course.getDuration(), "level", course == null ? null : course.getLevel(),
+                    "batch", batch == null ? null : batch.getName(), "batchTiming", batch == null ? null : batch.getTiming(),
+                    "batchStarts", batch == null ? null : batch.getStartDate(),
+                    "access", e.isExpired(access.today()) ? "EXPIRED" : e.getStatus(), "accessType", e.getAccessType(),
+                    "expiresOn", e.getExpiresOn(), "since", e.getCreatedAt()));
+        }
+
+        Map<String, Assessment> testCache = new LinkedHashMap<>();
+        int tests = 0, practice = 0, passed = 0, waiting = 0;
+        double sum = 0, best = -1;
+        int scored = 0;
+        Instant last = null;
+        for (Attempt a : attempts.findByUserId(student.getId())) {
+            if (a.isInProgress() || Boolean.TRUE.equals(a.getVoided())) continue;
+            Assessment t = testCache.computeIfAbsent(a.getTestId(), id -> tests_(id));
+            if (t == null) continue;
+            if (a.getSubmittedAt() != null && (last == null || a.getSubmittedAt().isAfter(last))) last = a.getSubmittedAt();
+            if (t.isPractice()) { practice++; continue; }
+            tests++;
+            if (!t.resultsVisible(now) || !Kinds.GRADED.equals(a.getStatus())) { waiting++; continue; }
+            double percent = a.getPercent() == null ? 0 : a.getPercent();
+            sum += percent;
+            scored++;
+            best = Math.max(best, percent);
+            if (Boolean.TRUE.equals(a.getPassed())) passed++;
+        }
+
+        String email = student.getEmail();
+        return obj("name", student.displayNameOrEmail(),
+                "email", email == null || email.endsWith(".invalid") ? null : email,
+                "mobile", profile == null ? null : profile.getPhone(),
+                "alias", profile == null ? null : profile.getAlias(),
+                "memberSince", profile == null ? null : profile.getCreatedAt(),
+                "education", lead == null ? null : blankToNull(lead.getEducation()),
+                "city", lead == null ? null : blankToNull(lead.getCityName()),
+                "courses", mine,
+                "stats", obj("tests", tests, "practice", practice, "resultsOut", scored, "resultsWaiting", waiting,
+                        "average", scored == 0 ? null : Scoring.round(sum / scored), "best", best < 0 ? null : best,
+                        "passed", passed, "lastActivity", last, "bookmarks", bookmarks.findByUserIdOrderByCreatedAtDesc(student.getId()).size()));
+    }
+
+    private Assessment tests_(String id) { return tests.findById(id).orElse(null); }
+
+    private static String blankToNull(String s) { return s == null || s.isBlank() ? null : s.trim(); }
+
     private Instant now() { return access.clock().instant(); }
 
     // ------------------------------------------------------------------ notices

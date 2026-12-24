@@ -131,6 +131,34 @@ public class StaffInsightsController {
                 .contentType(new MediaType("text", "csv", StandardCharsets.UTF_8)).body(body);
     }
 
+    // ------------------------------------------------------------------ sample tests
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.devanshedutech.portal.service.SampleContent samples;
+
+    @GetMapping("/courses/{courseId}/sample")
+    public Map<String, Object> sampleState(@PathVariable String courseId, Authentication auth) {
+        access.requireCourse(auth, Permission.ASSESSMENT_VIEW, courseId);
+        return obj("state", samples.state(courseId));
+    }
+
+    /** Adds a small, labelled set of sample tests to a course, so the portal can be seen working. */
+    @PostMapping("/courses/{courseId}/sample")
+    public Map<String, Object> addSample(@PathVariable String courseId, Authentication auth, HttpServletRequest request) {
+        User actor = access.requireCourse(auth, Permission.ASSESSMENT_MANAGE, courseId);
+        List<String> made = samples.add(courseId, actor.getId());
+        audit.record(actor, "PORTAL_SAMPLE_ADDED", "COURSE", courseId, String.join(", ", made), request);
+        return obj("state", samples.state(courseId), "tests", made);
+    }
+
+    @org.springframework.web.bind.annotation.DeleteMapping("/courses/{courseId}/sample")
+    public Map<String, Object> hideSample(@PathVariable String courseId, Authentication auth, HttpServletRequest request) {
+        User actor = access.requireCourse(auth, Permission.ASSESSMENT_MANAGE, courseId);
+        samples.hide(courseId, actor.getId());
+        audit.record(actor, "PORTAL_SAMPLE_HIDDEN", "COURSE", courseId, null, request);
+        return obj("state", samples.state(courseId));
+    }
+
     // ------------------------------------------------------------------ question import
 
     public record ImportRequest(String courseId, String csv, Boolean commit) {}

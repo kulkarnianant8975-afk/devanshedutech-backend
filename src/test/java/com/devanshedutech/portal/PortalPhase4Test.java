@@ -518,4 +518,64 @@ class PortalPhase4Test {
                 new StaffInsightsController.ImportRequest(course.getId(), csv, true), outsider, new MockHttpServletRequest()));
         assertEquals(before + 3, questions.count());
     }
+
+    // ------------------------------------------------------------------ profile and sample tests
+
+    @Autowired com.devanshedutech.portal.service.SampleContent samples;
+
+    @Test
+    @DisplayName("one press adds sample tests a student can sit; the profile shows who they are and only released scores")
+    void sampleTestsAndProfile() {
+        User asha = newStudent("Asha");
+        assertEquals("NONE", samples.state(course.getId()));
+        List<String> made = samples.add(course.getId(), staffId);
+        assertTrue(made.size() >= 2, "a practice set and a quiz, plus a lab when a runner is there");
+        assertEquals("SHOWN", samples.state(course.getId()));
+        assertThrows(ResponseStatusException.class, () -> samples.add(course.getId(), staffId), "not added twice");
+
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> practice = (List<Map<String, Object>>) views.dashboard(asha).get("practice");
+        assertTrue(practice.stream().anyMatch(t -> "Sample practice: computer basics".equals(t.get("title"))));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> next = (Map<String, Object>) views.dashboard(asha).get("next");
+        assertEquals("Sample quiz: how a real test feels", next.get("title"));
+
+        // Sit the practice: every question right.
+        String practiceId = (String) practice.stream().filter(t -> "Sample practice: computer basics".equals(t.get("title"))).findFirst().orElseThrow().get("id");
+        Attempt a = attemptService.start(asha, practiceId, false).attempt();
+        var qs = attemptService.frozenOf(a).allQuestions();
+        attemptService.save(asha, a.getId(), a.getLeaseId(), List.of(
+                new AttemptService.SaveItem(qs.get(0).id(), 1, new Paper.Response(List.of("b"), null, null), false, true),
+                new AttemptService.SaveItem(qs.get(1).id(), 1, new Paper.Response(List.of("a", "b", "d"), null, null), false, true),
+                new AttemptService.SaveItem(qs.get(2).id(), 1, new Paper.Response(null, "8", null), false, true),
+                new AttemptService.SaveItem(qs.get(3).id(), 1, new Paper.Response(null, null, "Central Processing Unit"), false, true)));
+        assertEquals(9.0, attemptService.submit(asha, a.getId(), a.getLeaseId()).getScore());
+
+        // Sit the quiz: its result is held back, so the profile must not give the score away.
+        Attempt quiz = attemptService.start(asha, (String) next.get("id"), false).attempt();
+        attemptService.submit(asha, quiz.getId(), quiz.getLeaseId());
+
+        Map<String, Object> profile = extras.profile(asha);
+        assertEquals("Asha", profile.get("name"));
+        assertNotNull(profile.get("mobile"));
+        assertNull(profile.get("email"), "the stand-in address a student never sees is not shown");
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> enrolled = (List<Map<String, Object>>) profile.get("courses");
+        assertEquals(1, enrolled.size());
+        assertEquals("Morning", enrolled.get(0).get("batch"));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> stats = (Map<String, Object>) profile.get("stats");
+        assertEquals(1, stats.get("practice"));
+        assertEquals(1, stats.get("tests"));
+        assertEquals(1, stats.get("resultsWaiting"));
+        assertNull(stats.get("average"), "no released result yet, so no average");
+
+        samples.hide(course.getId(), staffId);
+        assertEquals("HIDDEN", samples.state(course.getId()));
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> after = (List<Map<String, Object>>) views.dashboard(asha).get("practice");
+        assertTrue(after.stream().noneMatch(t -> String.valueOf(t.get("title")).startsWith("Sample")), "hidden from students");
+        samples.add(course.getId(), staffId);
+        assertEquals("SHOWN", samples.state(course.getId()), "adding again brings the same set back rather than a second copy");
+    }
 }

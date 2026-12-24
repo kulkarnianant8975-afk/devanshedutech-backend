@@ -43,6 +43,11 @@ public class StudentExtrasController {
     public record BookmarkRequest(Boolean on) {}
     public record ReviewBody(String questionId, String message) {}
 
+    @GetMapping("/profile")
+    public Map<String, Object> profile(Authentication auth) {
+        return extras.profile(access.requireStudent(auth));
+    }
+
     @GetMapping("/notices")
     public Map<String, Object> notices(Authentication auth) {
         return extras.notices(access.requireStudent(auth));
