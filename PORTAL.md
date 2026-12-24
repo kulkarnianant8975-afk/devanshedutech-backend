@@ -157,6 +157,34 @@ SQL problems accepted through the live runner, a locked problem refused, part po
 Not built: an editor for staff to add their own practice problems (today they are added to
 the two JSON files and shipped with a release).
 
+### Phase 6 — daily tests and assignments, edit student (2026-12-24, owner's request)
+
+Owner's words: "Test means its daily assignment that they have to submit"; hand in by typing,
+a link or a file; the teacher checks by hand. Internship/Job section and the live student
+tracker were asked for in the same message and put off by the owner ("we will add this later").
+
+- [x] `portal_work` (the task: course, optional batch, kind DAILY or ASSIGNMENT, instructions,
+      optional link and file, due time, marks, which ways to hand in, late work yes/no,
+      DRAFT → PUBLISHED → CLOSED) and `portal_work_submissions` (one row per student per task;
+      text, link, file, late flag, SUBMITTED / CHECKED / REDO, marks, comment)
+- [x] Student: "My work" in the menu (tabs Daily tests / Assignments), a page per task with the
+      hand-in form, the teacher's marks and comment, "do it again"; a "To hand in" card on the
+      dashboard; notices for new work, checked, sent back
+- [x] Staff: tab "Daily tests & assignments" in Admin → Tests. Numbered form with a line of
+      help under every field; quick due-time buttons; save for later or give at once; a checking
+      screen that opens the first one waiting; marks or "send back to redo"
+- [x] Files: kept in the media folder (`app.crm.media-dir`, the `media` volume on the server)
+      under `portal-work/`, named by a random id. They are NOT in the nightly database dump.
+      Sent only as downloads (octet-stream, nosniff) to the student who owns them and to staff of
+      that course. Allowed types are a fixed list; 10 MB for a student, 20 MB for staff.
+      Links must start with http:// or https://
+- [x] Edit student (Students tab → Edit): name, mobile, email, move to another course, be on
+      two courses, take off a course. `PUT /api/portal/admin/students/{userId}`; a mobile or
+      email another account uses is refused
+- [x] Datasets form: every field numbered, with what to put in it and an example
+- [x] `WorkTest` (5 tests); full suite 595 passing with the runner; browser walkthrough of the
+      whole path as teacher and student, and of Edit student
+
 ## Routes
 
 Student: `/portal` (dashboard), `/portal/login?next=…`, `/portal/course/:idOrSlug`,
@@ -207,7 +235,7 @@ managed device or a lockdown browser, which is a separate integration.
 
 1. Back up the live database.
 2. Merge both `feature/student-portal` branches; deploy the backend with `PORTAL_ENABLED=false`.
-   Hibernate adds the 18 `portal_*` tables on start; no existing table is altered. The site
+   Hibernate adds the `portal_*` tables on start; no existing table is altered. The site
    behaves exactly as before, and every portal address answers 404.
 3. Start the runner on the VPS (`runner/README.md`): build the two sandbox images, set
    `RUNNER_TOKEN` and `SANDBOX_PG_PASSWORD`, `docker compose up -d`, run `tests/selftest.py`.

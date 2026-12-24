@@ -202,6 +202,44 @@ public class StudentAccounts {
         return new Created(user, profile, typed ? null : secret);
     }
 
+    /**
+     * Corrects a student's name, mobile number or email. What they sign in with changes with
+     * it; their password, courses and results do not. An empty mobile or email removes it, but
+     * one of the two must remain, or the student could no longer sign in.
+     */
+    @Transactional
+    public User updateDetails(String userId, String name, String mobile, String email) {
+        User user = requireStudentUser(userId);
+        StudentProfile profile = profiles.findById(userId).orElseThrow(() ->
+                new ResponseStatusException(HttpStatus.NOT_FOUND, "That student has no portal profile."));
+        String fullName = name == null ? "" : name.trim().replaceAll("\\s+", " ");
+        if (fullName.length() < 2 || fullName.length() > 80) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Type the student's name.");
+        boolean hasMobile = mobile != null && !mobile.isBlank();
+        String phone = hasMobile ? Lead.normalizePhone(mobile) : null;
+        if (hasMobile && (phone == null || phone.length() < 10)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "The mobile number needs 10 digits.");
+        String mail = email == null || email.isBlank() ? null : email.trim().toLowerCase(Locale.ROOT);
+        if (phone == null && mail == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Keep a mobile number or an email. The student signs in with it.");
+        }
+        if (mail != null && (!mail.matches("[^\\s@]+@[^\\s@]+\\.[^\\s@]+") || mail.length() > 254)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "That email address is not valid.");
+        }
+        if (phone != null && profiles.findFirstByPhone(phone).filter(p -> !p.getUserId().equals(userId)).isPresent()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Another student already signs in with this mobile number.");
+        }
+        String accountEmail = mail != null ? mail : phone + NO_EMAIL_DOMAIN;
+        if (users.findByEmailIgnoreCase(accountEmail).filter(u -> !u.getId().equals(userId)).isPresent()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This email already belongs to another account. Use a different one.");
+        }
+        user.setDisplayName(fullName);
+        user.setEmail(accountEmail);
+        user.setPhone(phone);
+        users.save(user);
+        profile.setPhone(phone);
+        profiles.save(profile);
+        return user;
+    }
+
     /** A fresh one-time password, for a student who has forgotten theirs. */
     @Transactional
     public String resetPassword(String userId) {
