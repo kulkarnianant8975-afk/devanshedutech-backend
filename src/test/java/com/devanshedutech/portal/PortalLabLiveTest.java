@@ -552,6 +552,85 @@ class PortalLabLiveTest {
         }
     }
 
+    // ------------------------------------------------------------------ one step from a dataset to a project
+
+    @Autowired com.devanshedutech.portal.service.ProjectMaker projectMaker;
+    @Autowired com.devanshedutech.portal.service.Datasets datasetService;
+
+    /** 200 made-up students: marks and a branch decide, with a little noise, who is placed. */
+    static String placementCsv(boolean answerIsNoise) {
+        java.util.Random r = new java.util.Random(7);
+        StringBuilder csv = new StringBuilder("roll,branch,marks,projects,placed\n");
+        for (int i = 1; i <= 200; i++) {
+            String branch = List.of("Computer", "IT", "Civil").get(r.nextInt(3));
+            int marks = 40 + r.nextInt(55), projects = r.nextInt(5);
+            double z = (marks - 65) / 8.0 + (projects - 2) * 0.8 + (branch.equals("Civil") ? -1 : 0.5) + r.nextGaussian() * 0.7;
+            boolean placed = answerIsNoise ? r.nextBoolean() : z > 0;
+            csv.append('R').append(i).append(',').append(branch).append(',').append(i % 23 == 0 ? "" : String.valueOf(marks)).append(',')
+                    .append(projects).append(',').append(placed ? "Yes" : "No").append('\n');
+        }
+        return csv.toString();
+    }
+
+    @Test
+    @DisplayName("a dataset becomes a published project in one step: no marks for a guess, full marks for a standard model")
+    void datasetToProject() {
+        var d = datasetService.create(new com.devanshedutech.portal.service.Datasets.Input(course.getId(), "Placement", "Who is placed?",
+                "classification", "placed", "roll", List.of(), placementCsv(false), 0.25, 42), staffId);
+        assertTrue(projectMaker.uses(course.getId()).isEmpty(), "not with students yet");
+
+        var made = projectMaker.make(d.getId(), new com.devanshedutech.portal.service.ProjectMaker.Input(null, null, null, null), staffId);
+        System.out.println("DATASET PROJECT " + made);
+        assertEquals("Project: Placement", made.title());
+        assertEquals("accuracy", made.metric());
+        assertTrue(made.guessScore() >= 0.4 && made.guessScore() <= 0.7, "the guess is about the share of the bigger group: " + made.guessScore());
+        assertTrue(made.modelScore() >= made.guessScore() + 0.15, "a standard model is clearly better than the guess: " + made.modelScore());
+
+        Assessment t = testRepo.findById(made.testId()).orElseThrow();
+        assertEquals("PUBLISHED", t.getStatus());
+        assertEquals("DATA_SCIENCE_PROJECT", t.getKind());
+        var use = projectMaker.uses(course.getId()).get(d.getId());
+        assertEquals(1, use.size());
+        assertEquals(made.testId(), use.get(0).testId());
+        var again = assertThrows(org.springframework.web.server.ResponseStatusException.class,
+                () -> projectMaker.make(d.getId(), new com.devanshedutech.portal.service.ProjectMaker.Input(null, null, null, null), staffId));
+        assertEquals(409, again.getStatusCode().value(), "the same name twice is refused");
+
+        // A student who only runs the starter gets nothing; one who builds the standard model gets everything.
+        User asha = student("Asha"), bala = student("Bala");
+        Attempt a = attemptService.start(asha, t.getId(), false).attempt();
+        var q = attemptService.frozenOf(a).allQuestions().get(0);
+        assertFalse(Json.write(views.paper(a)).contains("zeroAt"), "the marking scores are not sent to the student");
+        attemptService.save(asha, a.getId(), a.getLeaseId(), List.of(new AttemptService.SaveItem(q.id(), 1,
+                new Paper.Response(null, null, null, null, null, q.body().ds().starterCells()), false, true)));
+        attemptService.submit(asha, a.getId(), a.getLeaseId());
+        assertEquals(0.0, graded(a.getId()).getScore(), "the starter only guesses");
+
+        Attempt b = attemptService.start(bala, t.getId(), false).attempt();
+        attemptService.save(bala, b.getId(), b.getLeaseId(), List.of(new AttemptService.SaveItem(q.id(), 1,
+                new Paper.Response(null, null, null, null, null, List.of(
+                        "from sklearn.linear_model import LogisticRegression\nX = pd.get_dummies(df[['branch', 'marks', 'projects']]).fillna(df['marks'].median())\n"
+                                + "T = pd.get_dummies(test[['branch', 'marks', 'projects']]).fillna(df['marks'].median())\n"
+                                + "m = LogisticRegression(max_iter=1000).fit(X, df['placed'])\n"
+                                + "predictions = pd.DataFrame({'roll': test['roll'], 'placed': m.predict(T)})")), false, true)));
+        attemptService.submit(bala, b.getId(), b.getLeaseId());
+        Attempt done = graded(b.getId());
+        assertTrue(done.getScore() >= done.getMaxScore() * 0.85, "a proper model earns nearly all the marks: " + done.getScore() + " of " + done.getMaxScore());
+    }
+
+    @Test
+    @DisplayName("a dataset whose answer cannot be predicted is refused, and nothing is left behind")
+    void datasetThatCannotBeLearned() {
+        var d = datasetService.create(new com.devanshedutech.portal.service.Datasets.Input(course.getId(), "Noise", null,
+                "classification", "placed", "roll", List.of(), placementCsv(true), 0.25, 42), staffId);
+        var refused = assertThrows(org.springframework.web.server.ResponseStatusException.class,
+                () -> projectMaker.make(d.getId(), new com.devanshedutech.portal.service.ProjectMaker.Input(null, null, null, null), staffId));
+        assertEquals(409, refused.getStatusCode().value());
+        assertTrue(refused.getReason().contains("no better than guessing"), refused.getReason());
+        assertTrue(testRepo.findByCourseId(course.getId()).isEmpty(), "no test was made");
+        assertTrue(questions.findByCourseIdOrderByUpdatedAtDesc(course.getId()).isEmpty(), "no question was made");
+    }
+
     // ------------------------------------------------------------------ the practice area, against the real runner
 
     @Autowired com.devanshedutech.portal.service.PracticeService practice;

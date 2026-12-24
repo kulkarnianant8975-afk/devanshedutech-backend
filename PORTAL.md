@@ -189,6 +189,27 @@ Live since 2026-12-24 (release portal6); checked there as the test student: "My 
 200, the staff work list and Edit student are refused to a student (403), practice and the
 dashboard still answer, the media folder is writable, 0 errors in the log after start.
 
+### Phase 7 — a dataset to students in one step (2026-12-24, owner's request)
+
+Owner tried the three-step path (dataset, then a question, then a test) on the live site, added
+the dataset under one course and looked for it under another, and said: "if the developer gets
+confused, what about the instructor. It will be very easy to understand."
+
+- [x] `ProjectMaker`: `POST /api/portal/admin/datasets/{id}/project` (name, marks, minutes,
+      batch; all optional). Writes the question, the starter notebook, the series
+      "Data science projects" and a published practice test (5 tries, best counts)
+- [x] Marking is set from the data, never guessed: no marks at the score of a plain guess
+      (most common answer or the average, scored here on the held-back rows), full marks at the
+      score of a standard model (logistic or linear regression on every usable column, run once
+      in the sandbox). Accuracy for a category, R² for a number. If the sandbox is down, or the
+      model is no better than the guess, nothing is made and the reason is shown
+- [x] Datasets tab: says which course it is showing; the dialog opens by itself after a
+      dataset is saved; each row shows "With students as: …" or "Not with students yet"
+- [x] Live tests `datasetToProject` and `datasetThatCannotBeLearned`; full suite 597 passing;
+      browser walkthrough as teacher (2 s from button to published) and student (starter 0 of
+      20, guided builder 20 of 20)
+- [ ] The same one-step idea for ordinary tests (question bank + test) is not built
+
 ## Routes
 
 Student: `/portal` (dashboard), `/portal/login?next=…`, `/portal/course/:idOrSlug`,

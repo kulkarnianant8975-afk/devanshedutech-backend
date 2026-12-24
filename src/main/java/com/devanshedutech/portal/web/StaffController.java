@@ -444,10 +444,29 @@ public class StaffController {
                 "testRows", datasets.labelsOf(d).size(), "createdAt", d.getCreatedAt());
     }
 
+    @org.springframework.beans.factory.annotation.Autowired private com.devanshedutech.portal.service.ProjectMaker projectMaker;
+
+    /** Each dataset comes with the tests that use it, so the list can say whether students have it yet. */
     @GetMapping("/datasets")
     public List<Map<String, Object>> datasets(@RequestParam String courseId, Authentication auth) {
         access.requireCourse(auth, Permission.ASSESSMENT_VIEW, courseId);
-        return datasetRepo.findByCourseIdOrderByNameAscVersionDesc(courseId).stream().map(this::datasetView).toList();
+        var uses = projectMaker.uses(courseId);
+        return datasetRepo.findByCourseIdOrderByNameAscVersionDesc(courseId).stream().map(d -> {
+            Map<String, Object> view = datasetView(d);
+            view.put("projects", uses.getOrDefault(d.getId(), List.of()));
+            return view;
+        }).toList();
+    }
+
+    /** One step from a dataset to a project students can open: the question and the test are written here. */
+    @PostMapping("/datasets/{id}/project")
+    public com.devanshedutech.portal.service.ProjectMaker.Made datasetProject(@PathVariable String id,
+            @RequestBody(required = false) com.devanshedutech.portal.service.ProjectMaker.Input body, Authentication auth, HttpServletRequest request) {
+        var d = datasets.require(id);
+        User actor = access.requireCourse(auth, Permission.ASSESSMENT_MANAGE, d.getCourseId());
+        var made = projectMaker.make(id, body == null ? new com.devanshedutech.portal.service.ProjectMaker.Input(null, null, null, null) : body, actor.getId());
+        log(actor, "DATASET_PROJECT_MADE", "ASSESSMENT", made.testId(), made.title(), request);
+        return made;
     }
 
     /** Uploads a table and splits it, with a fixed seed, into what students see and the answers they do not. */
