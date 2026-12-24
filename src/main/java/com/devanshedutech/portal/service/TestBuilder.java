@@ -11,6 +11,7 @@ import com.devanshedutech.portal.repo.AttemptRepository;
 import com.devanshedutech.portal.repo.QuestionRepository;
 import com.devanshedutech.portal.repo.QuestionVersionRepository;
 import com.devanshedutech.portal.repo.TestSeriesRepository;
+import com.devanshedutech.portal.runner.Runner;
 import com.devanshedutech.repository.BatchRepository;
 import com.devanshedutech.repository.CourseRepository;
 import org.springframework.http.HttpStatus;
@@ -34,9 +35,6 @@ import java.util.UUID;
 @Service
 public class TestBuilder {
 
-    /** Lab kinds wait for the isolated runner. Publishing one before then is refused, not faked. */
-    private static final Set<String> NEEDS_RUNNER = Set.of("CODING_CHALLENGE", "SQL_LAB", "DATA_SCIENCE_PROJECT");
-
     private final QuestionRepository questions;
     private final QuestionVersionRepository versions;
     private final TestSeriesRepository seriesRepo;
@@ -44,10 +42,17 @@ public class TestBuilder {
     private final AttemptRepository attempts;
     private final CourseRepository courses;
     private final BatchRepository batches;
+    private final Runner runner;
+    private final LabGrading grading;
+    private final DataScience dataScience;
 
     public TestBuilder(QuestionRepository questions, QuestionVersionRepository versions,
                        TestSeriesRepository seriesRepo, AssessmentRepository tests, AttemptRepository attempts,
-                       CourseRepository courses, BatchRepository batches) {
+                       CourseRepository courses, BatchRepository batches, Runner runner, LabGrading grading,
+                       DataScience dataScience) {
+        this.runner = runner;
+        this.grading = grading;
+        this.dataScience = dataScience;
         this.questions = questions;
         this.versions = versions;
         this.seriesRepo = seriesRepo;
@@ -164,8 +169,115 @@ public class TestBuilder {
             if (key == null || key.accepted() == null || key.accepted().stream().allMatch(a -> a == null || a.isBlank())) {
                 out.add("Enter the expected output.");
             }
+        } else if ("CODING".equals(type)) {
+            Paper.CodeSpec spec = body.code();
+            Paper.CodeKey code = key == null ? null : key.code();
+            if (spec == null || spec.languages() == null || spec.languages().isEmpty()) out.add("Choose at least one language.");
+            List<Paper.TestCase> cases = code == null || code.tests() == null ? List.of() : code.tests();
+            if (cases.isEmpty()) out.add("Add at least one test case.");
+            Set<String> ids = new HashSet<>();
+            for (Paper.TestCase t : cases) {
+                if (t.id() == null || t.id().isBlank() || !ids.add(t.id())) out.add("Every test case needs its own id.");
+                if (t.expected() == null) out.add("A test case has no expected output.");
+            }
+            if (!cases.isEmpty() && cases.stream().noneMatch(t -> Boolean.TRUE.equals(t.visible()))) {
+                out.add("Mark at least one test as a sample, so students can see an example.");
+            }
+            if (code == null || code.reference() == null || code.reference().values().stream().allMatch(v -> v == null || v.isBlank())) {
+                out.add("Add a reference solution, so the tests can be checked before students see them.");
+            }
+        } else if ("SQL".equals(type)) {
+            Paper.SqlKey sql = key == null ? null : key.sql();
+            List<Paper.Fixture> fixtures = sql == null || sql.fixtures() == null ? List.of() : sql.fixtures();
+            if (fixtures.isEmpty()) out.add("Add the lab's tables and data.");
+            Set<String> ids = new HashSet<>();
+            for (Paper.Fixture f : fixtures) {
+                if (f.id() == null || f.id().isBlank() || !ids.add(f.id())) out.add("Every data set needs its own id.");
+                if (f.setup() == null || f.setup().isBlank()) out.add("A data set has no SQL.");
+            }
+            if (sql == null || sql.reference() == null || sql.reference().isBlank()) out.add("Write the reference query.");
+            boolean write = body.sql() != null && "write".equalsIgnoreCase(body.sql().mode());
+            if (write && (sql == null || sql.check() == null || sql.check().isBlank())) {
+                out.add("For a create or update exercise, add the check query that reads the result.");
+            }
+        } else if ("DATA_SCIENCE".equals(type)) {
+            out.addAll(DataScience.problems(body, key));
         }
         return out.stream().distinct().toList();
+    }
+
+    /**
+     * Runs a lab question's own reference solution through the runner, exactly as a student's
+     * answer would be run. A question passes only if its reference passes every test, so a
+     * wrong expected output is caught here and not by thirty students in an exam.
+     */
+    @Transactional
+    public Question verify(String id) {
+        Question q = requireQuestion(id);
+        if (!Kinds.LAB_TYPES.contains(q.getType())) return q;
+        Paper.Body body = Json.read(q.getBody(), Paper.Body.class);
+        Paper.Key key = Json.read(q.getAnswerKey(), Paper.Key.class);
+        List<String> problems = new ArrayList<>(questionProblems(q.getType(), body, key));
+        if (problems.isEmpty()) {
+            try {
+                Paper.FrozenQuestion frozen = new Paper.FrozenQuestion(q.getId(), q.getVersion(), q.getType(), q.getTitle(),
+                        q.getTopic(), body, q.getDefaultMarks() == null ? 1 : q.getDefaultMarks(), 0, null);
+                if ("CODING".equals(q.getType())) {
+                    Runner.Health health = runner.health();
+                    for (var entry : key.code().reference().entrySet()) {
+                        if (entry.getValue() == null || entry.getValue().isBlank()) continue;
+                        if (!health.languages().contains(entry.getKey())) {
+                            problems.add(entry.getKey() + " cannot run on this server.");
+                            continue;
+                        }
+                        CodeGrader.Report report = grading.runTests(frozen, key, entry.getKey(), entry.getValue(), false);
+                        if (!"OK".equals(report.status())) {
+                            problems.add("The " + entry.getKey() + " reference solution does not compile: " + shorten(report.compileError(), 300));
+                        } else if (report.passed() != report.total()) {
+                            CodeGrader.CaseReport first = report.cases().stream().filter(c -> !"PASSED".equals(c.outcome())).findFirst().orElseThrow();
+                            problems.add("The " + entry.getKey() + " reference solution fails " + (report.total() - report.passed()) + " of "
+                                    + report.total() + " tests (test " + first.id() + ": " + first.outcome().toLowerCase(Locale.ROOT).replace('_', ' ') + ").");
+                        }
+                    }
+                    for (String language : body.code().languages()) {
+                        if (!health.languages().contains(language)) problems.add(language + " cannot run on this server.");
+                    }
+                } else if ("SQL".equals(q.getType())) {
+                    Runner.Describe described = runner.sqlDescribe(key.sql().fixtures().get(0).setup());
+                    if (!described.ok()) {
+                        problems.add("The lab's SQL has an error: " + (described.error() == null ? "unknown" : described.error().message()));
+                    } else {
+                        String mode = body.sql() == null || body.sql().mode() == null ? "read" : body.sql().mode().toLowerCase(Locale.ROOT);
+                        body = body.withSql(new Paper.SqlSpec(mode, described.tables()));
+                        q.setBody(Json.write(body));
+                        frozen = new Paper.FrozenQuestion(q.getId(), q.getVersion(), q.getType(), q.getTitle(), q.getTopic(), body, 1, 0, null);
+                        for (LabGrading.FixtureVerdict v : grading.judgeSql(frozen, key.sql(), key.sql().reference())) {
+                            if (!"MATCH".equals(v.outcome())) {
+                                problems.add("The reference query does not work on " + v.fixture().toLowerCase(Locale.ROOT)
+                                        + (v.reason() == null ? "." : ": " + v.reason()));
+                            }
+                        }
+                    }
+                } else {
+                    problems.addAll(dataScience.verify(body, key));
+                }
+            } catch (Runner.Unavailable e) {
+                q.setVerifyNote("The code runner is not available, so this question could not be checked. Press Check again later.");
+                return questions.save(q);
+            }
+        }
+        if (problems.isEmpty()) {
+            q.setVerifiedVersion(q.getVersion());
+            q.setVerifyNote(null);
+        } else {
+            q.setVerifiedVersion(null);
+            q.setVerifyNote(String.join(" ", problems.stream().distinct().toList()));
+        }
+        return questions.save(q);
+    }
+
+    private static String shorten(String s, int max) {
+        return s == null ? "" : s.length() > max ? s.substring(0, max) + "…" : s;
     }
 
     // ------------------------------------------------------------------ series
@@ -270,9 +382,6 @@ public class TestBuilder {
     public List<String> validate(Assessment t, Instant now) {
         List<String> out = new ArrayList<>();
         Paper.Config config = configOf(t);
-        if (NEEDS_RUNNER.contains(t.getKind())) {
-            out.add("Coding, SQL and data science labs need the code runner, which is not set up yet.");
-        }
         if (t.getDurationSeconds() == null || t.getDurationSeconds() < 60) out.add("Set a time limit of at least one minute.");
         if (t.getMaxAttempts() == null || t.getMaxAttempts() < 1) out.add("Allow at least one attempt.");
         if (t.getWeight() == null || t.getWeight() <= 0) out.add("The series weight must be more than 0.");
@@ -301,6 +410,16 @@ public class TestBuilder {
                 for (String p : questionProblems(q.getType(), Json.read(q.getBody(), Paper.Body.class),
                         Json.read(q.getAnswerKey(), Paper.Key.class))) {
                     out.add(name + ": " + p);
+                }
+                if (Kinds.LAB_TYPES.contains(q.getType())) {
+                    // A lab question is only as good as the runner behind it, and its own check.
+                    Runner.Health health = runner.health();
+                    if (!health.configured() || !health.reachable()) {
+                        out.add("This test has coding, SQL or data questions, and the code runner is not available. "
+                                + String.join(" ", health.problems()));
+                    } else if (!java.util.Objects.equals(q.getVerifiedVersion(), q.getVersion())) {
+                        out.add(name + " has not passed its check. " + (q.getVerifyNote() == null ? "Open it and press Check." : q.getVerifyNote()));
+                    }
                 }
                 double marks = item.marks() == null ? (q.getDefaultMarks() == null ? 0 : q.getDefaultMarks()) : item.marks();
                 if (marks <= 0) out.add(name + " has no marks.");

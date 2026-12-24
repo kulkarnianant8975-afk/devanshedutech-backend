@@ -59,6 +59,14 @@ public class Question {
     @Column(name = "default_marks")
     private Double defaultMarks;
 
+    /** The version whose reference solution last passed its own tests in the runner. */
+    @Column(name = "verified_version")
+    private Integer verifiedVersion;
+
+    /** Why the last check failed, in words for the instructor. Null when it passed. */
+    @Column(name = "verify_note", columnDefinition = "TEXT")
+    private String verifyNote;
+
     @Column(name = "created_by_id")
     private String createdById;
 

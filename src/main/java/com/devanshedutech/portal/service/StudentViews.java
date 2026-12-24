@@ -336,7 +336,8 @@ public class StudentViews {
             saved.put(row.getQuestionId(), obj("revision", row.getRevision(),
                     "response", Json.read(row.getResponse(), Paper.Response.class),
                     "flagged", Boolean.TRUE.equals(row.getFlagged()), "visited", Boolean.TRUE.equals(row.getVisited()),
-                    "savedAt", row.getSavedAt()));
+                    "savedAt", row.getSavedAt(), "submittedAt", row.getSubmittedAt(),
+                    "submissions", row.getSubmissions() == null ? 0 : row.getSubmissions()));
         }
         return obj("attemptId", a.getId(),
                 "status", a.getStatus(),
@@ -399,7 +400,10 @@ public class StudentViews {
                 AttemptAnswer row = rows.get(q.id());
                 double awarded = row == null || row.getAwarded() == null ? 0 : row.getAwarded();
                 String grading = row == null || row.getGrading() == null ? Scoring.AUTO : row.getGrading();
-                Paper.Response response = row == null ? null : Json.read(row.getResponse(), Paper.Response.class);
+                boolean lab = Kinds.LAB_TYPES.contains(q.type());
+                // For a lab question the answer shown is the one that was marked.
+                Paper.Response response = row == null ? null : lab ? AttemptService.counted(row) : Json.read(row.getResponse(), Paper.Response.class);
+                boolean waiting = Scoring.NEEDS_REVIEW.equals(grading) || Kinds.GRADING_QUEUED.equals(grading);
                 boolean answered = response != null && !response.isBlank();
                 Paper.Key key = keys.get(q.id());
                 got += awarded;
@@ -410,10 +414,13 @@ public class StudentViews {
                 sum[1] += q.marks();
                 qs.add(obj("id", q.id(), "type", q.type(), "title", q.title(), "topic", topic, "body", q.body(),
                         "marks", q.marks(), "negative", q.negative(),
-                        "awarded", Scoring.NEEDS_REVIEW.equals(grading) ? null : awarded,
+                        "awarded", waiting ? null : awarded,
                         "grading", grading,
-                        "outcome", Scoring.NEEDS_REVIEW.equals(grading) ? "PENDING" : !answered ? "SKIPPED"
+                        "outcome", waiting ? "PENDING" : !answered ? "SKIPPED"
                                 : awarded >= q.marks() ? "CORRECT" : awarded > 0 ? "PARTIAL" : "WRONG",
+                        "lab", lab && row != null ? Json.read(row.getAutoFeedback(), Map.class) : null,
+                        "reference", !solutions || key == null ? null
+                                : key.code() != null ? key.code().reference() : key.sql() != null ? Map.of("sql", key.sql().reference()) : null,
                         "response", response,
                         "feedback", row == null ? null : row.getFeedback(),
                         "correct", solutions && key != null ? obj("correct", key.correct(), "value", key.value(),

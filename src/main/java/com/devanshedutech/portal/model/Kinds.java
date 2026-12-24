@@ -9,7 +9,14 @@ public final class Kinds {
 
     public static final Set<String> QUESTION_TYPES = Set.of(
             "SINGLE_CHOICE", "MULTIPLE_CHOICE", "NUMERIC", "SHORT_ANSWER",
-            "OUTPUT_PREDICTION", "DEBUGGING", "CASE_STUDY", "MANUAL");
+            "OUTPUT_PREDICTION", "DEBUGGING", "CASE_STUDY", "MANUAL",
+            "CODING", "SQL", "DATA_SCIENCE");
+
+    /** Types graded by running the student's work in the isolated runner. */
+    public static final Set<String> LAB_TYPES = Set.of("CODING", "SQL", "DATA_SCIENCE");
+
+    /** An answer whose automatic grading has been asked for and has not come back yet. */
+    public static final String GRADING_QUEUED = "QUEUED";
 
     /** Types an instructor always marks by hand. */
     public static final Set<String> MANUAL_TYPES = Set.of("DEBUGGING", "CASE_STUDY", "MANUAL");

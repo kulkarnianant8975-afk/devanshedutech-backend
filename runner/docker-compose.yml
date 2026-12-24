@@ -1,0 +1,52 @@
+# The runner and its sandbox PostgreSQL, for a developer's machine or the server.
+#
+#   RUNNER_TOKEN=$(openssl rand -hex 32) SANDBOX_PG_PASSWORD=$(openssl rand -hex 16) docker compose up -d --build
+#
+# The website's server is then given RUNNER_URL=http://<host>:8090 and the same RUNNER_TOKEN.
+# The sandbox images are built by the two "build-only" services and never run from here.
+name: devansh-runner
+services:
+  runner:
+    build: .
+    restart: unless-stopped
+    environment:
+      RUNNER_TOKEN: ${RUNNER_TOKEN:?set RUNNER_TOKEN}
+      RUNNER_CONCURRENCY: ${RUNNER_CONCURRENCY:-2}
+      SANDBOX_RUNTIME: ${SANDBOX_RUNTIME:-}
+      SANDBOX_PG_DSN: postgresql://postgres:${SANDBOX_PG_PASSWORD:?set SANDBOX_PG_PASSWORD}@sandbox-pg:5432/postgres
+    volumes:
+      # The one privilege this service has: starting sandboxes. Nothing else is mounted.
+      - /var/run/docker.sock:/var/run/docker.sock
+    ports:
+      # Bound to this machine only. On the server the website reaches it over the Docker network.
+      - "127.0.0.1:${RUNNER_PORT:-8090}:8090"
+    networks: [runner, sandbox]
+    depends_on: [sandbox-pg]
+    mem_limit: 512m
+
+  sandbox-pg:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${SANDBOX_PG_PASSWORD:?set SANDBOX_PG_PASSWORD}
+    command: ["postgres", "-c", "max_connections=60", "-c", "shared_buffers=64MB", "-c", "fsync=off",
+              "-c", "synchronous_commit=off", "-c", "full_page_writes=off", "-c", "max_locks_per_transaction=128"]
+    # Lab data is disposable by design, so it lives in memory and is gone on restart.
+    tmpfs: ["/var/lib/postgresql/data:size=512m"]
+    networks: [sandbox]
+    mem_limit: 768m
+
+  sandbox-image:
+    build: ./sandbox
+    image: devansh-sandbox:1
+    profiles: [build]
+  sandbox-ds-image:
+    build: ./sandbox-ds
+    image: devansh-sandbox-ds:1
+    profiles: [build]
+
+networks:
+  runner: {}
+  # No route out: the sandbox database can talk to the runner and to nothing else.
+  sandbox:
+    internal: true

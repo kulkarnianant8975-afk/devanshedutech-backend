@@ -18,13 +18,72 @@ public final class Paper {
 
     public record Option(String id, String text) {}
 
+    // ---- coding questions
+
+    public record Sample(String input, String output, String explanation) {}
+
+    /** What a student sees of a coding question. */
+    public record CodeSpec(List<String> languages, Map<String, String> starter, List<Sample> samples,
+                           String constraints, Integer timeLimitMs, Integer memoryMb) {}
+
+    /** One grading input. {@code visible} cases are shown with their detail; the rest only pass or fail. */
+    public record TestCase(String id, String input, String expected, Double weight, Boolean visible, String group) {}
+
+    /** @param compare EXACT (trailing spaces ignored), TOKENS (any whitespace) or NUMERIC (tokens, numbers within tolerance) */
+    public record CodeKey(List<TestCase> tests, String compare, Double tolerance, Map<String, String> reference,
+                          Integer maxSubmissions) {}
+
+    // ---- SQL questions
+
+    public record Column(String name, String type, Boolean nullable, Boolean primaryKey) {}
+
+    public record ForeignKey(String column, String refTable, String refColumn) {}
+
+    public record TableInfo(String name, Long rowCount, List<Column> columns, List<ForeignKey> foreignKeys,
+                            List<String> sampleColumns, List<List<String>> sampleRows) {}
+
+    /** What a student sees of an SQL question: the schema explorer's content. {@code mode} is read or write. */
+    public record SqlSpec(String mode, List<TableInfo> tables) {}
+
+    /** A database state to run against. The first fixture is the one the student explores. */
+    public record Fixture(String id, String name, String setup) {}
+
+    /** @param check for write exercises: a SELECT that reads the resulting state */
+    public record SqlKey(List<Fixture> fixtures, String reference, Boolean orderMatters, Boolean checkColumnNames,
+                         Integer numericScale, String check) {}
+
+    // ---- data science questions
+
+    /** What a student sees of a data science question. The dataset itself is fetched by id. */
+    public record DsSpec(String datasetId, String target, String idColumn, String task, String metric,
+                         Boolean higherIsBetter, Boolean guided, List<String> starterCells, Integer maxGraded) {}
+
+    /** Marks run linearly from {@code zeroAt} (no marks) to {@code fullAt} (full marks) on the metric. */
+    public record DsKey(Double zeroAt, Double fullAt, Boolean rerun) {}
+
     /** Student-visible content of a question. */
     public record Body(String prompt, List<Option> options, String snippet, String snippetLanguage,
-                       String unit, String passage) {}
+                       String unit, String passage, CodeSpec code, SqlSpec sql, DsSpec ds) {
+
+        public Body(String prompt, List<Option> options, String snippet, String snippetLanguage, String unit, String passage) {
+            this(prompt, options, snippet, snippetLanguage, unit, passage, null, null, null);
+        }
+
+        public Body withSql(SqlSpec spec) {
+            return new Body(prompt, options, snippet, snippetLanguage, unit, passage, code, spec, ds);
+        }
+    }
 
     /** Server-only grading material. */
     public record Key(List<String> correct, Double value, Double tolerance, List<String> accepted,
-                      Boolean caseSensitive, String explanation, String hint, String rubric) {}
+                      Boolean caseSensitive, String explanation, String hint, String rubric,
+                      CodeKey code, SqlKey sql, DsKey ds) {
+
+        public Key(List<String> correct, Double value, Double tolerance, List<String> accepted,
+                   Boolean caseSensitive, String explanation, String hint, String rubric) {
+            this(correct, value, tolerance, accepted, caseSensitive, explanation, hint, rubric, null, null, null);
+        }
+    }
 
     /** One question placed in a test, with what it is worth there. */
     public record Item(String questionId, Double marks, Double negative, String partial) {}
@@ -67,13 +126,23 @@ public final class Paper {
 
     public record FrozenKeys(Map<String, Key> keys) {}
 
-    /** What a student sent for one question. Only the field for that question type is used. */
-    public record Response(List<String> selected, String value, String text) {
+    /**
+     * What a student sent for one question. Only the fields for that question type are used.
+     * For code, {@code text} is the program in {@code language} and {@code drafts} keeps the
+     * other languages' work; for SQL, {@code text} is the query; for data science, {@code cells}.
+     */
+    public record Response(List<String> selected, String value, String text, String language,
+                           Map<String, String> drafts, List<String> cells) {
+
+        public Response(List<String> selected, String value, String text) {
+            this(selected, value, text, null, null, null);
+        }
 
         public boolean isBlank() {
             return (selected == null || selected.isEmpty())
                     && (value == null || value.isBlank())
-                    && (text == null || text.isBlank());
+                    && (text == null || text.isBlank())
+                    && (cells == null || cells.stream().allMatch(c -> c == null || c.isBlank()));
         }
     }
 }

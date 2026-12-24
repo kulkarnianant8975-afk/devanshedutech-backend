@@ -1,0 +1,394 @@
+package com.devanshedutech.portal;
+
+import com.devanshedutech.model.Course;
+import com.devanshedutech.model.Lead;
+import com.devanshedutech.model.User;
+import com.devanshedutech.model.crm.Stage;
+import com.devanshedutech.portal.model.Assessment;
+import com.devanshedutech.portal.model.Attempt;
+import com.devanshedutech.portal.model.AttemptAnswer;
+import com.devanshedutech.portal.model.Kinds;
+import com.devanshedutech.portal.model.Paper;
+import com.devanshedutech.portal.model.Question;
+import com.devanshedutech.portal.model.TestSeries;
+import com.devanshedutech.portal.repo.AttemptAnswerRepository;
+import com.devanshedutech.portal.repo.AttemptRepository;
+import com.devanshedutech.portal.repo.ExecutionJobRepository;
+import com.devanshedutech.portal.repo.QuestionRepository;
+import com.devanshedutech.portal.runner.HttpRunner;
+import com.devanshedutech.portal.runner.Runner;
+import com.devanshedutech.portal.service.AttemptService;
+import com.devanshedutech.portal.service.JobWorker;
+import com.devanshedutech.portal.service.Json;
+import com.devanshedutech.portal.service.LabService;
+import com.devanshedutech.portal.service.PortalAccess;
+import com.devanshedutech.portal.service.PortalProblem;
+import com.devanshedutech.portal.service.Scoring;
+import com.devanshedutech.portal.service.StudentAccounts;
+import com.devanshedutech.portal.service.StudentViews;
+import com.devanshedutech.portal.service.TestBuilder;
+import com.devanshedutech.portal.service.TestOperations;
+import com.devanshedutech.repository.CourseRepository;
+import com.devanshedutech.repository.LeadRepository;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.mockito.Mockito;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.function.Supplier;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyString;
+
+/**
+ * Coding and SQL questions graded by the real runner, end to end.
+ *
+ * <p>Runs only where a runner is available (see runner/README.md):
+ * {@code RUNNER_URL=http://127.0.0.1:8090 RUNNER_TOKEN=... mvn test -Dtest=PortalLabLiveTest}.
+ * Everything else about labs is covered without Docker in {@link LabGraderTest}.</p>
+ */
+@EnabledIfEnvironmentVariable(named = "RUNNER_URL", matches = ".+")
+@SpringBootTest(properties = {"app.portal.enabled=true", "app.portal.runner.url=${RUNNER_URL:}",
+        "app.portal.runner.token=${RUNNER_TOKEN:}", "app.portal.runner.poll-ms=400"})
+class PortalLabLiveTest {
+
+    static final class MovableClock extends Clock {
+        private volatile Instant now = Instant.now();
+        void advance(Duration d) { now = now.plus(d); }
+        @Override public ZoneId getZone() { return ZoneOffset.UTC; }
+        @Override public Clock withZone(ZoneId zone) { return this; }
+        @Override public Instant instant() { return now; }
+    }
+
+    @Autowired PortalAccess access;
+    @Autowired StudentAccounts accounts;
+    @Autowired TestBuilder builder;
+    @Autowired TestOperations operations;
+    @Autowired AttemptService attemptService;
+    @Autowired LabService labs;
+    @Autowired JobWorker worker;
+    @Autowired StudentViews views;
+    @Autowired CourseRepository courses;
+    @Autowired LeadRepository leads;
+    @Autowired AttemptRepository attempts;
+    @Autowired AttemptAnswerRepository answers;
+    @Autowired ExecutionJobRepository jobs;
+    @Autowired QuestionRepository questions;
+    @MockitoSpyBean HttpRunner runner;
+
+    final MovableClock clock = new MovableClock();
+    final String staffId = "staff-" + UUID.randomUUID();
+    Course course;
+    static long phone = 7100000000L + (System.nanoTime() % 90000000L);
+
+    static final String FORMULA = "n = int(input())\nprint(n * (n + 1) // 2)\n";
+    static final String LOOP = "n = int(input())\nt = 0\nfor i in range(1, n + 1):\n    t += i\nprint(t)\n";
+    static final String WRONG = "n = int(input())\nprint(n * n)\n";
+
+    static final String SETUP = """
+            create table customers (id int primary key, name text not null, city text);
+            create table orders (id int primary key, customer_id int references customers(id), amount numeric(10,2), note text);
+            insert into customers values (1,'Asha','Parbhani'),(2,'Bala','Nanded'),(3,'Chitra',null),(4,'Dev','Parbhani');
+            insert into orders values (1,1,100.00,'first'),(2,1,100.00,''),(3,2,250.50,null),(4,2,null,'unpriced'),(5,1,75.25,null);
+            """;
+    static final String HIDDEN = SETUP.replace("(4,'Dev','Parbhani')", "(4,'Dev','Parbhani'),(5,'Esha','Latur')")
+            .replace("(5,1,75.25,null)", "(5,1,75.25,null),(6,5,10.00,null),(7,5,10.00,null)");
+    static final String REFERENCE = "select c.name, coalesce(sum(o.amount), 0) as total from customers c "
+            + "left join orders o on o.customer_id = c.id group by c.id, c.name";
+    static final String EQUIVALENT = "select name, (select coalesce(sum(amount), 0) from orders where customer_id = customers.id) as total\nfrom customers";
+    static final String INNER_JOIN = "select c.name, sum(o.amount) from customers c join orders o on o.customer_id = c.id group by c.name";
+
+    @BeforeEach
+    void setUp() {
+        access.setClock(clock);
+        String id = UUID.randomUUID().toString();
+        course = courses.save(Course.builder().id(id).name("Labs " + id.substring(0, 6)).slug("lab-" + id).build());
+    }
+
+    @AfterEach
+    void tearDown() {
+        Mockito.reset(runner);
+        access.setClock(Clock.systemUTC());
+    }
+
+    User student(String name) {
+        Lead lead = leads.save(Lead.builder().id(UUID.randomUUID().toString()).fullName(name)
+                .mobileNumber(String.valueOf(phone++)).stage(Stage.ENROLLED).courseId(course.getId()).build());
+        User u = accounts.createFromLead(lead.getId(), null, staffId).user();
+        accounts.enrol(u.getId(), course.getId(), null, "PAID", "ACTIVE", null, staffId);
+        return u;
+    }
+
+    Question codingQuestion(String expectedForHidden) {
+        return builder.saveQuestion(null, new TestBuilder.QuestionInput(course.getId(), "CODING", "Sum to n", "Loops", "Loops", null, "MEDIUM", "ACTIVE",
+                new Paper.Body("Read n and print 1 + 2 + … + n.", null, null, null, null, null,
+                        new Paper.CodeSpec(List.of("python", "cpp"), Map.of("python", "n = int(input())\n"),
+                                List.of(new Paper.Sample("4", "10", "1 + 2 + 3 + 4")), "1 ≤ n ≤ 10^9", 1000, 128), null, null),
+                new Paper.Key(null, null, null, null, null, "Use n(n+1)/2; a loop is too slow for large n.", null, null,
+                        new Paper.CodeKey(List.of(
+                                new Paper.TestCase("sample", "4", "10", 1.0, true, null),
+                                new Paper.TestCase("hidden-small", "100", expectedForHidden, 1.0, false, "Correctness"),
+                                new Paper.TestCase("hidden-large", "1000000000", "500000000500000000", 2.0, false, "Speed")),
+                                "EXACT", null, Map.of("python", FORMULA), 3), null, null), 8.0), staffId);
+    }
+
+    Question sqlQuestion() {
+        return builder.saveQuestion(null, new TestBuilder.QuestionInput(course.getId(), "SQL", "Total per customer", "Joins", "Joins", null, "MEDIUM", "ACTIVE",
+                new Paper.Body("List every customer with the total of their orders. Customers with no orders show 0.", null, null, null, null, null,
+                        null, new Paper.SqlSpec("read", null), null),
+                new Paper.Key(null, null, null, null, null, "A LEFT JOIN keeps customers who have no orders.", null, null, null,
+                        new Paper.SqlKey(List.of(new Paper.Fixture("sample", "Sample", SETUP), new Paper.Fixture("hidden", "Hidden", HIDDEN)),
+                                REFERENCE, false, false, 2, null), null), 6.0), staffId);
+    }
+
+    Assessment test(String policy, Question... qs) {
+        TestSeries s = builder.saveSeries(null, new TestBuilder.SeriesInput(course.getId(), null, "Labs", null, null, null, null, "DRAFT"), staffId);
+        List<Paper.Item> items = java.util.Arrays.stream(qs).map(q -> new Paper.Item(q.getId(), q.getDefaultMarks(), 0.0, null)).toList();
+        Paper.Config config = new Paper.Config(null, null, null, 40.0, "FIRST", false, false, 3, false, true, true,
+                List.of(new Paper.Section("s1", "Lab", null, true, items)));
+        Assessment t = builder.saveTest(null, new TestBuilder.TestInput(s.getId(), "Lab test", "CODING_CHALLENGE", policy,
+                null, clock.instant().plusSeconds(7200), 3600, 1, null, 1.0, true, false, config), staffId);
+        return builder.publish(t.getId());
+    }
+
+    static AttemptService.SaveItem code(Question q, int rev, String source) {
+        return new AttemptService.SaveItem(q.getId(), rev, new Paper.Response(null, null, source, "python", null, null), false, true);
+    }
+
+    static AttemptService.SaveItem sql(Question q, int rev, String query) {
+        return new AttemptService.SaveItem(q.getId(), rev, new Paper.Response(null, null, query), false, true);
+    }
+
+    /** The grading queue is worked by the application's own timer; the test only waits for it. */
+    <T> T await(Supplier<T> probe, java.util.function.Predicate<T> ready, String what) {
+        long end = System.currentTimeMillis() + 90_000;
+        T value = probe.get();
+        while (!ready.test(value)) {
+            if (System.currentTimeMillis() > end) fail("Timed out waiting for " + what + "; last value " + value);
+            try { Thread.sleep(250); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+            value = probe.get();
+        }
+        return value;
+    }
+
+    Attempt graded(String attemptId) {
+        return await(() -> attempts.findById(attemptId).orElseThrow(), a -> Kinds.GRADED.equals(a.getStatus()) || Kinds.AWAITING_REVIEW.equals(a.getStatus()), "grading of " + attemptId);
+    }
+
+    @Test
+    @DisplayName("a coding question is checked against its own reference, then marks each student's program by tests passed")
+    void codingChallenge() {
+        Question q = builder.verify(codingQuestion("5050").getId());
+        assertEquals(q.getVersion(), q.getVerifiedVersion(), q.getVerifyNote());
+        Assessment t = test("STANDARD", q);
+
+        User fast = student("Fast"), slow = student("Slow"), wrong = student("Wrong"), blank = student("Blank");
+        Attempt a1 = attemptService.start(fast, t.getId(), false).attempt();
+        attemptService.save(fast, a1.getId(), a1.getLeaseId(), List.of(code(q, 1, FORMULA)));
+        Attempt a2 = attemptService.start(slow, t.getId(), false).attempt();
+        attemptService.save(slow, a2.getId(), a2.getLeaseId(), List.of(code(q, 1, LOOP)));
+        Attempt a3 = attemptService.start(wrong, t.getId(), false).attempt();
+        attemptService.save(wrong, a3.getId(), a3.getLeaseId(), List.of(code(q, 1, WRONG)));
+        Attempt a4 = attemptService.start(blank, t.getId(), false).attempt();
+
+        // The paper carries the samples and limits, and none of the tests or the reference.
+        // (Read from the student who has typed nothing, so their own answer cannot be mistaken for a leak.)
+        String paper = Json.write(views.paper(a4));
+        assertTrue(paper.contains("1 + 2 + 3 + 4"));
+        assertFalse(paper.contains("500000000500000000"), "a private expected output leaked");
+        assertFalse(paper.contains("hidden-large"));
+        assertFalse(paper.contains("n * (n + 1)"), "the reference solution leaked");
+
+        // Run with own input, and against the samples, while the exam is open.
+        Map<String, Object> custom = labs.runCode(fast, a1.getId(), a1.getLeaseId(), q.getId(), "python", FORMULA, "10", false);
+        assertEquals("OK", custom.get("status"));
+        assertEquals("55\n", custom.get("stdout"));
+        Map<String, Object> samples = labs.runCode(slow, a2.getId(), a2.getLeaseId(), q.getId(), "python", LOOP, null, true);
+        assertEquals(1, samples.get("passed"));
+        assertEquals(1, samples.get("total"), "only the sample test is run here, never a private one");
+        assertEquals("LANGUAGE", assertThrows(PortalProblem.class,
+                () -> labs.runCode(fast, a1.getId(), a1.getLeaseId(), q.getId(), "java", "x", null, false)).code());
+
+        Attempt submitted = attemptService.submit(fast, a1.getId(), a1.getLeaseId());
+        assertEquals(Kinds.GRADING, submitted.getStatus(), "the receipt does not wait for the runner");
+        assertNotNull(submitted.getReceiptId());
+        attemptService.submit(slow, a2.getId(), a2.getLeaseId());
+        attemptService.submit(wrong, a3.getId(), a3.getLeaseId());
+        assertEquals(Kinds.GRADED, attemptService.submit(blank, a4.getId(), a4.getLeaseId()).getStatus(), "nothing to run for a blank answer");
+
+        assertEquals(8.0, graded(a1.getId()).getScore());
+        assertEquals(4.0, graded(a2.getId()).getScore(), "the loop passes the sample and the small test, then times out: 2 of 4 weight");
+        assertEquals(0.0, graded(a3.getId()).getScore());
+        assertEquals(0.0, graded(a4.getId()).getScore());
+
+        operations.close(t.getId());
+        operations.release(t.getId());
+        @SuppressWarnings("unchecked")
+        Map<String, Object> lab = (Map<String, Object>) firstQuestion(views.result(slow, a2.getId())).get("lab");
+        String feedback = Json.write(lab);
+        assertTrue(feedback.contains("TIMEOUT"));
+        assertTrue(feedback.contains("\"Speed\""));
+        assertFalse(feedback.contains("1000000000"), "the private input is not in the feedback even after release");
+    }
+
+    @SuppressWarnings("unchecked")
+    static Map<String, Object> firstQuestion(Map<String, Object> result) {
+        List<Map<String, Object>> sections = (List<Map<String, Object>>) result.get("sections");
+        return ((List<Map<String, Object>>) sections.get(0).get("questions")).get(0);
+    }
+
+    @Test
+    @DisplayName("a wrong expected output is caught by the question's own check, and blocks publishing")
+    void wrongKeyIsCaughtBeforeStudents() {
+        Question q = builder.verify(codingQuestion("5051").getId());
+        assertNull(q.getVerifiedVersion());
+        assertTrue(q.getVerifyNote().contains("fails 1 of 3 tests"), q.getVerifyNote());
+        TestSeries s = builder.saveSeries(null, new TestBuilder.SeriesInput(course.getId(), null, "Bad", null, null, null, null, "DRAFT"), staffId);
+        Paper.Config config = new Paper.Config(null, null, null, 40.0, "FIRST", false, false, 3, false, true, true,
+                List.of(new Paper.Section("s1", "Lab", null, true, List.of(new Paper.Item(q.getId(), 8.0, 0.0, null)))));
+        Assessment t = builder.saveTest(null, new TestBuilder.TestInput(s.getId(), "Bad", "CODING_CHALLENGE", "STANDARD",
+                null, clock.instant().plusSeconds(7200), 3600, 1, null, 1.0, true, false, config), staffId);
+        assertTrue(builder.validate(t, clock.instant()).stream().anyMatch(p -> p.contains("has not passed its check")));
+    }
+
+    @Test
+    @DisplayName("Submit for Grading fixes which version counts; in an exam it reveals nothing about private tests")
+    void submitForGrading() {
+        Question q = builder.verify(codingQuestion("5050").getId());
+        Assessment t = test("STANDARD", q);
+        User asha = student("Asha");
+        Attempt a = attemptService.start(asha, t.getId(), false).attempt();
+
+        Map<String, Object> first = labs.submitForGrading(asha, a.getId(), a.getLeaseId(), q.getId(),
+                new Paper.Response(null, null, FORMULA, "python", null, null));
+        assertEquals(true, first.get("graded"));
+        assertNull(first.get("awarded"), "no marks are shown before results are released");
+        String shown = Json.write(first.get("feedback"));
+        assertTrue(shown.contains("\"sample\""));
+        assertFalse(shown.contains("hidden-"), "private tests are not mentioned");
+        assertFalse(shown.contains("groups"));
+        assertTrue(a.isInProgress() && attempts.findById(a.getId()).orElseThrow().isInProgress(), "the exam carries on");
+
+        // The student keeps typing and breaks the program, but does not submit it again.
+        attemptService.save(asha, a.getId(), a.getLeaseId(), List.of(code(q, 1, WRONG)));
+        Attempt done = attemptService.submit(asha, a.getId(), a.getLeaseId());
+        assertEquals(Kinds.GRADED, done.getStatus(), "already graded during the exam, so nothing is queued");
+        assertEquals(8.0, done.getScore(), "the version submitted for grading is the one marked");
+
+        // The limit on graded submissions holds.
+        User bala = student("Bala");
+        Attempt b = attemptService.start(bala, t.getId(), false).attempt();
+        for (int i = 0; i < 3; i++) {
+            labs.submitForGrading(bala, b.getId(), b.getLeaseId(), q.getId(), new Paper.Response(null, null, WRONG + "#" + i, "python", null, null));
+        }
+        assertEquals("LIMIT", assertThrows(PortalProblem.class, () -> labs.submitForGrading(bala, b.getId(), b.getLeaseId(), q.getId(),
+                new Paper.Response(null, null, FORMULA, "python", null, null))).code());
+    }
+
+    @Test
+    @DisplayName("SQL: the schema is described, queries run in a private lab, and equivalent answers are both right")
+    void sqlLab() {
+        Question q = builder.verify(sqlQuestion().getId());
+        assertEquals(q.getVersion(), q.getVerifiedVersion(), q.getVerifyNote());
+        Paper.Body body = Json.read(q.getBody(), Paper.Body.class);
+        assertEquals(List.of("customers", "orders"), body.sql().tables().stream().map(Paper.TableInfo::name).toList());
+        assertEquals("customers", body.sql().tables().get(1).foreignKeys().get(0).refTable());
+
+        Assessment t = test("STANDARD", q);
+        User asha = student("Asha"), bala = student("Bala"), chitra = student("Chitra");
+        Attempt a = attemptService.start(asha, t.getId(), false).attempt();
+        Attempt b = attemptService.start(bala, t.getId(), false).attempt();
+        Attempt c = attemptService.start(chitra, t.getId(), false).attempt();
+
+        String paper = Json.write(views.paper(a));
+        assertTrue(paper.contains("\"customers\""), "the schema explorer's content is on the paper");
+        assertFalse(paper.contains("left join"), "the reference query leaked");
+        assertFalse(paper.contains("Esha"), "hidden data leaked");
+
+        Map<String, Object> run = labs.runSql(asha, a.getId(), a.getLeaseId(), q.getId(),
+                "select name, city from customers order by id", false);
+        assertEquals(true, run.get("ok"));
+        @SuppressWarnings("unchecked")
+        List<List<String>> rows = (List<List<String>>) run.get("rows");
+        assertEquals("Chitra", rows.get(2).get(0));
+        assertNull(rows.get(2).get(1), "NULL arrives as NULL, not as text");
+
+        Map<String, Object> bad = labs.runSql(asha, a.getId(), a.getLeaseId(), q.getId(), "select name,\n       citty\nfrom customers", false);
+        @SuppressWarnings("unchecked")
+        Map<String, Object> error = (Map<String, Object>) bad.get("error");
+        assertEquals(2, error.get("line"));
+        assertEquals(8, error.get("column"));
+        assertEquals(false, labs.runSql(asha, a.getId(), a.getLeaseId(), q.getId(), "delete from orders", false).get("ok"));
+
+        attemptService.save(asha, a.getId(), a.getLeaseId(), List.of(sql(q, 1, REFERENCE.replace("c.id, c.name", "c.name, c.id"))));
+        attemptService.save(bala, b.getId(), b.getLeaseId(), List.of(sql(q, 1, EQUIVALENT)));
+        attemptService.save(chitra, c.getId(), c.getLeaseId(), List.of(sql(q, 1, INNER_JOIN)));
+        attemptService.submit(asha, a.getId(), a.getLeaseId());
+        attemptService.submit(bala, b.getId(), b.getLeaseId());
+        attemptService.submit(chitra, c.getId(), c.getLeaseId());
+
+        assertEquals(6.0, graded(a.getId()).getScore());
+        assertEquals(6.0, graded(b.getId()).getScore(), "a correlated subquery gives the same rows as the join");
+        assertEquals(0.0, graded(c.getId()).getScore(), "an inner join drops customers with no orders");
+        AttemptAnswer wrong = answers.findByAttemptIdAndQuestionId(c.getId(), q.getId()).orElseThrow();
+        assertTrue(wrong.getAutoFeedback().contains("Expected 4 rows, got 2"), wrong.getAutoFeedback());
+    }
+
+    @Test
+    @DisplayName("a runner outage delays grading and then asks a person; it never becomes a zero")
+    void outage() {
+        Question q = builder.verify(codingQuestion("5050").getId());
+        Assessment t = test("STANDARD", q);
+        User asha = student("Asha");
+        Attempt a = attemptService.start(asha, t.getId(), false).attempt();
+        attemptService.save(asha, a.getId(), a.getLeaseId(), List.of(code(q, 1, FORMULA)));
+
+        Mockito.doThrow(new Runner.Unavailable("down")).when(runner).code(anyString(), anyString(), anyList(), anyInt(), anyInt());
+        // Running code says so plainly, and the exam is unaffected.
+        assertEquals("RUNNER_DOWN", assertThrows(PortalProblem.class,
+                () -> labs.runCode(asha, a.getId(), a.getLeaseId(), q.getId(), "python", FORMULA, "1", false)).code());
+        Map<String, Object> recorded = labs.submitForGrading(asha, a.getId(), a.getLeaseId(), q.getId(),
+                new Paper.Response(null, null, FORMULA, "python", null, null));
+        assertEquals(true, recorded.get("recorded"));
+        assertEquals(false, recorded.get("graded"));
+
+        Attempt submitted = attemptService.submit(asha, a.getId(), a.getLeaseId());
+        assertEquals(Kinds.GRADING, submitted.getStatus());
+        assertNotNull(submitted.getReceiptId(), "submission does not depend on the runner");
+
+        // Each failed try waits longer. Time is moved on so the test need not wait eleven minutes.
+        var job = await(() -> jobs.findByAttemptId(a.getId()).get(0), j -> j.getTries() >= 1, "the first failed try");
+        assertEquals("QUEUED", job.getStatus());
+        assertEquals(Kinds.GRADING, attempts.findById(a.getId()).orElseThrow().getStatus(), "still waiting, not failed");
+        await(() -> { clock.advance(Duration.ofMinutes(5)); return jobs.findByAttemptId(a.getId()).get(0); },
+                j -> "FAILED".equals(j.getStatus()), "the job giving up");
+
+        Attempt waiting = attempts.findById(a.getId()).orElseThrow();
+        assertEquals(Kinds.AWAITING_REVIEW, waiting.getStatus(), "a person is asked; nothing is marked wrong");
+        AttemptAnswer row = answers.findByAttemptIdAndQuestionId(a.getId(), q.getId()).orElseThrow();
+        assertEquals(Scoring.NEEDS_REVIEW, row.getGrading());
+        assertNull(waiting.getPassed());
+
+        // The runner comes back, and the instructor sends the answer round again.
+        Mockito.reset(runner);
+        assertEquals(1, worker.requeue(a.getId()));
+        assertEquals(8.0, graded(a.getId()).getScore());
+        assertEquals(Kinds.GRADED, attempts.findById(a.getId()).orElseThrow().getStatus());
+    }
+}

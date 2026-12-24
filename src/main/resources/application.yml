@@ -219,6 +219,13 @@ app:
     # Synthetic students, questions and tests for development. Never set this in production.
     demo-data: ${PORTAL_DEMO_DATA:false}
     sweep-ms: ${PORTAL_SWEEP_MS:20000}
+    # The isolated service that runs students' code, SQL and notebooks (see runner/README.md).
+    # Left empty, labs are switched off and say so; nothing is ever run inside this application.
+    runner:
+      url: ${RUNNER_URL:}
+      token: ${RUNNER_TOKEN:}
+      grading-threads: ${RUNNER_GRADING_THREADS:2}
+      interactive: ${RUNNER_INTERACTIVE:3}
 
 # Cloudinary CDN Configuration
 cloudinary:

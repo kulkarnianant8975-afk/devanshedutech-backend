@@ -1,0 +1,12 @@
+#!/bin/sh
+# usage: runcase <seconds> <nonce> <command...>
+# Prints "<nonce> <exit code> <milliseconds>" as the last line of stderr. The time limit here is
+# the polite one; the runner outside the container enforces its own and kills everything if
+# this is defeated.
+limit="$1"; nonce="$2"; shift 2
+start=$(date +%s%N)
+timeout -s KILL "$limit" "$@"
+rc=$?
+end=$(date +%s%N)
+echo "$nonce $rc $(( (end - start) / 1000000 ))" >&2
+exit $rc

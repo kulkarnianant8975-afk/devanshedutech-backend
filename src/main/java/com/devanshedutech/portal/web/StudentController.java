@@ -5,7 +5,10 @@ import com.devanshedutech.model.User;
 import com.devanshedutech.portal.model.Assessment;
 import com.devanshedutech.portal.model.Attempt;
 import com.devanshedutech.portal.model.Enrolment;
+import com.devanshedutech.portal.model.Paper;
+import com.devanshedutech.portal.runner.Runner;
 import com.devanshedutech.portal.service.AttemptService;
+import com.devanshedutech.portal.service.LabService;
 import com.devanshedutech.portal.service.Leaderboards;
 import com.devanshedutech.portal.service.PortalAccess;
 import com.devanshedutech.portal.service.PortalProblem;
@@ -45,9 +48,14 @@ public class StudentController {
     private final Leaderboards leaderboards;
     private final StudentAccounts accounts;
     private final RateLimiter rateLimiter;
+    private final LabService labs;
+    private final Runner runner;
 
     public StudentController(PortalAccess access, StudentViews views, AttemptService attempts,
-                             Leaderboards leaderboards, StudentAccounts accounts, RateLimiter rateLimiter) {
+                             Leaderboards leaderboards, StudentAccounts accounts, RateLimiter rateLimiter,
+                             LabService labs, Runner runner) {
+        this.labs = labs;
+        this.runner = runner;
         this.access = access;
         this.views = views;
         this.attempts = attempts;
@@ -159,11 +167,56 @@ public class StudentController {
                                       Authentication auth) {
         User student = access.requireStudent(auth);
         try {
-            return views.receipt(attempts.submit(student, id, lease));
+            Attempt done = attempts.submit(student, id, lease);
+            // Lab databases and notebook sessions are closed in the background: the receipt does not wait.
+            java.util.concurrent.CompletableFuture.runAsync(() -> labs.cleanUp(done));
+            return views.receipt(done);
         } catch (ObjectOptimisticLockingFailureException e) {
             // The expiry job or a second press finished it a moment earlier. That one counts.
             return views.receipt(attempts.requireOwn(student, id));
         }
+    }
+
+    // ------------------------------------------------------------------ labs
+
+    public record RunRequest(String language, String source, String stdin, Boolean samples) {}
+    public record SqlRequest(String sql, Boolean reset) {}
+
+    /** Which labs can run right now, so the page offers only what works. */
+    @GetMapping("/labs/status")
+    public Map<String, Object> labStatus(Authentication auth) {
+        access.requireStudent(auth);
+        Runner.Health h = runner.health();
+        return Map.of("available", h.configured() && h.reachable(), "languages", h.languages(), "sql", h.sql(), "ds", h.ds());
+    }
+
+    @PostMapping("/attempts/{id}/questions/{questionId}/run")
+    public Map<String, Object> run(@PathVariable String id, @PathVariable String questionId,
+                                   @RequestHeader(value = LEASE, required = false) String lease,
+                                   @RequestBody RunRequest body, Authentication auth) {
+        User student = access.requireStudent(auth);
+        limit("run", student, 15);
+        return labs.runCode(student, id, lease, questionId, body.language(), body.source() == null ? "" : body.source(),
+                body.stdin(), Boolean.TRUE.equals(body.samples()));
+    }
+
+    /** Submit one lab question for grading. The exam carries on. */
+    @PostMapping("/attempts/{id}/questions/{questionId}/grade")
+    public Map<String, Object> grade(@PathVariable String id, @PathVariable String questionId,
+                                     @RequestHeader(value = LEASE, required = false) String lease,
+                                     @RequestBody Paper.Response body, Authentication auth) {
+        User student = access.requireStudent(auth);
+        limit("grade", student, 6);
+        return labs.submitForGrading(student, id, lease, questionId, body);
+    }
+
+    @PostMapping("/attempts/{id}/questions/{questionId}/sql")
+    public Map<String, Object> sql(@PathVariable String id, @PathVariable String questionId,
+                                   @RequestHeader(value = LEASE, required = false) String lease,
+                                   @RequestBody SqlRequest body, Authentication auth) {
+        User student = access.requireStudent(auth);
+        limit("sql", student, 30);
+        return labs.runSql(student, id, lease, questionId, body.sql(), Boolean.TRUE.equals(body.reset()));
     }
 
     @GetMapping("/attempts/{id}/result")

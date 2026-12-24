@@ -30,7 +30,9 @@ import com.devanshedutech.portal.repo.ScoreChangeRepository;
 import com.devanshedutech.portal.repo.StaffScopeRepository;
 import com.devanshedutech.portal.repo.StudentProfileRepository;
 import com.devanshedutech.portal.repo.TestSeriesRepository;
+import com.devanshedutech.portal.runner.Runner;
 import com.devanshedutech.portal.service.AttemptService;
+import com.devanshedutech.portal.service.JobWorker;
 import com.devanshedutech.portal.service.Json;
 import com.devanshedutech.portal.service.Leaderboards;
 import com.devanshedutech.portal.service.PortalAccess;
@@ -106,6 +108,8 @@ public class StaffController {
     private final IntegrityEventRepository events;
     private final ExemptionRepository exemptions;
     private final ScoreChangeRepository changes;
+    @org.springframework.beans.factory.annotation.Autowired private Runner runner;
+    @org.springframework.beans.factory.annotation.Autowired private JobWorker jobWorker;
 
     public StaffController(PortalAccess access, TestBuilder builder, TestOperations operations,
                            AttemptService attemptService, Leaderboards leaderboards, StudentAccounts accounts,
@@ -193,7 +197,36 @@ public class StaffController {
                 "canGrade", accessCan(auth, Permission.ASSESSMENT_GRADE),
                 "canManageStudents", accessCan(auth, Permission.ASSESSMENT_MANAGE),
                 "awaitingMarking", marking,
+                "runner", runnerView(),
                 "serverNow", access.clock().instant());
+    }
+
+    private Map<String, Object> runnerView() {
+        Runner.Health h = runner.health();
+        return obj("available", h.configured() && h.reachable(), "configured", h.configured(), "languages", h.languages(),
+                "sql", h.sql(), "ds", h.ds(), "problems", h.problems(), "queue", jobWorker.queueState());
+    }
+
+    /** Whether labs can run, and how deep the grading queue is. */
+    @GetMapping("/runner")
+    public Map<String, Object> runnerStatus(Authentication auth) {
+        access.requireStaff(auth, Permission.ASSESSMENT_VIEW);
+        return runnerView();
+    }
+
+    /** Runs a lab question's reference solution against its own tests. */
+    @PostMapping("/questions/{id}/verify")
+    public Map<String, Object> verifyQuestion(@PathVariable String id, Authentication auth) {
+        Question existing = builder.requireQuestion(id);
+        access.requireCourse(auth, Permission.ASSESSMENT_MANAGE, existing.getCourseId());
+        return questionView(builder.verify(id));
+    }
+
+    /** Sends answers that reached a person only because the runner was down back to be graded. */
+    @PostMapping("/attempts/{id}/regrade-labs")
+    public Map<String, Object> regradeLabs(@PathVariable String id, Authentication auth) {
+        attemptFor(auth, Permission.ASSESSMENT_GRADE, id);
+        return obj("attemptId", id, "requeued", jobWorker.requeue(id));
     }
 
     private boolean accessCan(Authentication auth, Permission p) {
@@ -344,6 +377,9 @@ public class StaffController {
                 "module", q.getModule(), "topic", q.getTopic(), "tags", q.getTags(), "difficulty", q.getDifficulty(),
                 "status", q.getStatus(), "version", q.getVersion(), "defaultMarks", q.getDefaultMarks(),
                 "body", Json.read(q.getBody(), Paper.Body.class), "key", Json.read(q.getAnswerKey(), Paper.Key.class),
+                "lab", Kinds.LAB_TYPES.contains(q.getType()),
+                "verified", !Kinds.LAB_TYPES.contains(q.getType()) || java.util.Objects.equals(q.getVerifiedVersion(), q.getVersion()),
+                "verifyNote", q.getVerifyNote(),
                 "updatedAt", q.getUpdatedAt());
     }
 
@@ -364,14 +400,19 @@ public class StaffController {
     @PostMapping("/questions")
     public Map<String, Object> createQuestion(@RequestBody TestBuilder.QuestionInput body, Authentication auth) {
         User actor = access.requireCourse(auth, Permission.ASSESSMENT_MANAGE, body.courseId() == null ? "" : body.courseId());
-        return questionView(builder.saveQuestion(null, body, actor.getId()));
+        return questionView(checked(builder.saveQuestion(null, body, actor.getId())));
+    }
+
+    /** A lab question is checked in the runner as soon as it is saved, outside the save itself. */
+    private Question checked(Question q) {
+        return Kinds.LAB_TYPES.contains(q.getType()) && !"DRAFT".equals(q.getStatus()) ? builder.verify(q.getId()) : q;
     }
 
     @PutMapping("/questions/{id}")
     public Map<String, Object> updateQuestion(@PathVariable String id, @RequestBody TestBuilder.QuestionInput body, Authentication auth) {
         Question existing = builder.requireQuestion(id);
         User actor = access.requireCourse(auth, Permission.ASSESSMENT_MANAGE, existing.getCourseId());
-        return questionView(builder.saveQuestion(id, body, actor.getId()));
+        return questionView(checked(builder.saveQuestion(id, body, actor.getId())));
     }
 
     @PostMapping("/questions/{id}/duplicate")
@@ -605,7 +646,9 @@ public class StaffController {
             AttemptAnswer row = rows.get(q.id());
             return obj("id", q.id(), "type", q.type(), "title", q.title(), "topic", q.topic(), "body", q.body(),
                     "marks", q.marks(), "negative", q.negative(), "key", keys.get(q.id()),
-                    "response", row == null ? null : Json.read(row.getResponse(), Paper.Response.class),
+                    "response", row == null ? null : Kinds.LAB_TYPES.contains(q.type()) ? AttemptService.counted(row)
+                            : Json.read(row.getResponse(), Paper.Response.class),
+                    "lab", row == null ? null : Json.read(row.getAutoFeedback(), Map.class),
                     "awarded", row == null ? null : row.getAwarded(), "grading", row == null ? null : row.getGrading(),
                     "feedback", row == null ? null : row.getFeedback(), "savedAt", row == null ? null : row.getSavedAt());
         }).toList();

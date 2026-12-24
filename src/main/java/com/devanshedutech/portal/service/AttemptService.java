@@ -5,6 +5,7 @@ import com.devanshedutech.portal.model.Assessment;
 import com.devanshedutech.portal.model.Attempt;
 import com.devanshedutech.portal.model.AttemptAnswer;
 import com.devanshedutech.portal.model.Enrolment;
+import com.devanshedutech.portal.model.ExecutionJob;
 import com.devanshedutech.portal.model.IntegrityEvent;
 import com.devanshedutech.portal.model.Kinds;
 import com.devanshedutech.portal.model.Paper;
@@ -14,6 +15,7 @@ import com.devanshedutech.portal.model.TestSeries;
 import com.devanshedutech.portal.repo.AssessmentRepository;
 import com.devanshedutech.portal.repo.AttemptAnswerRepository;
 import com.devanshedutech.portal.repo.AttemptRepository;
+import com.devanshedutech.portal.repo.ExecutionJobRepository;
 import com.devanshedutech.portal.repo.ExemptionRepository;
 import com.devanshedutech.portal.repo.IntegrityEventRepository;
 import com.devanshedutech.portal.repo.QuestionRepository;
@@ -62,6 +64,7 @@ public class AttemptService {
     /** Browser events this close together are one incident: leaving fullscreen also blurs and hides. */
     static final Duration MERGE_WINDOW = Duration.ofSeconds(10);
     static final int MAX_TEXT = 20_000;
+    static final int MAX_CODE = 100_000;
 
     private static final Set<String> INTEGRITY_TYPES = Set.of("VISIBILITY_HIDDEN", "FULLSCREEN_EXIT", "CONFLICTING_SESSION");
     private static final Set<String> WEAK_TYPES = Set.of("WINDOW_BLUR", "CLIPBOARD_BLOCKED");
@@ -75,13 +78,14 @@ public class AttemptService {
     private final IntegrityEventRepository events;
     private final ExemptionRepository exemptions;
     private final ScoreChangeRepository changes;
+    private final ExecutionJobRepository jobs;
     private final PortalAccess access;
     private final SecureRandom random = new SecureRandom();
 
     public AttemptService(AssessmentRepository tests, TestSeriesRepository seriesRepo, QuestionRepository questions,
                           AttemptRepository attempts, AttemptAnswerRepository answers,
                           IntegrityEventRepository events, ExemptionRepository exemptions,
-                          ScoreChangeRepository changes, PortalAccess access) {
+                          ScoreChangeRepository changes, ExecutionJobRepository jobs, PortalAccess access) {
         this.tests = tests;
         this.seriesRepo = seriesRepo;
         this.questions = questions;
@@ -90,6 +94,7 @@ public class AttemptService {
         this.events = events;
         this.exemptions = exemptions;
         this.changes = changes;
+        this.jobs = jobs;
         this.access = access;
     }
 
@@ -349,7 +354,7 @@ public class AttemptService {
     }
 
     /** Keeps only what the question type can use, and only options that are really on the paper. */
-    static Paper.Response clean(Paper.FrozenQuestion q, Paper.Response r) {
+    public static Paper.Response clean(Paper.FrozenQuestion q, Paper.Response r) {
         if (r == null) return null;
         if (Kinds.CHOICE_TYPES.contains(q.type())) {
             Set<String> valid = q.body().options() == null ? Set.of()
@@ -362,6 +367,24 @@ public class AttemptService {
         if ("NUMERIC".equals(q.type())) {
             String v = r.value() == null ? null : r.value().trim();
             return new Paper.Response(null, v == null ? null : v.substring(0, Math.min(v.length(), 64)), null);
+        }
+        if ("CODING".equals(q.type())) {
+            List<String> allowed = q.body().code() == null || q.body().code().languages() == null ? List.of() : q.body().code().languages();
+            String language = r.language() != null && allowed.contains(r.language()) ? r.language() : allowed.isEmpty() ? null : allowed.get(0);
+            Map<String, String> drafts = new LinkedHashMap<>();
+            if (r.drafts() != null) {
+                r.drafts().forEach((lang, code) -> {
+                    if (allowed.contains(lang) && code != null) drafts.put(lang, code.substring(0, Math.min(code.length(), MAX_CODE)));
+                });
+            }
+            String code = r.text();
+            return new Paper.Response(null, null, code == null ? null : code.substring(0, Math.min(code.length(), MAX_CODE)),
+                    language, drafts.isEmpty() ? null : drafts, null);
+        }
+        if ("DATA_SCIENCE".equals(q.type())) {
+            List<String> cells = r.cells() == null ? List.of() : r.cells().stream().limit(100)
+                    .map(c -> c == null ? "" : c.substring(0, Math.min(c.length(), MAX_TEXT))).toList();
+            return new Paper.Response(null, null, null, null, null, cells.isEmpty() ? null : cells);
         }
         String text = r.text();
         return new Paper.Response(null, null, text == null ? null : text.substring(0, Math.min(text.length(), MAX_TEXT)));
@@ -489,6 +512,10 @@ public class AttemptService {
                 marks.add(new Scoring.Mark(row.getAwarded() == null ? 0 : row.getAwarded(), q.marks(), Scoring.REVIEWED, null, true));
                 continue;
             }
+            if (Kinds.LAB_TYPES.contains(q.type())) {
+                marks.add(queueLab(a, q, row));
+                continue;
+            }
             Scoring.Mark m = Scoring.mark(q, keys.get(q.id()), Json.read(row.getResponse(), Paper.Response.class));
             row.setAwarded(m.awarded());
             row.setMaxMarks(m.max());
@@ -496,16 +523,61 @@ public class AttemptService {
             answers.save(row);
             marks.add(m);
         }
-        applyTotal(a, Scoring.total(marks, config.passPercentOr(40), config.floor()));
+        boolean queued = marks.stream().anyMatch(m -> Kinds.GRADING_QUEUED.equals(m.grading()));
+        applyTotal(a, Scoring.total(marks, config.passPercentOr(40), config.floor()), queued);
         return attempts.save(a);
     }
 
-    private void applyTotal(Attempt a, Scoring.Total total) {
+    /** The answer that counts for a code or SQL question: the last one submitted for grading, else the last saved. */
+    public static Paper.Response counted(AttemptAnswer row) {
+        String json = row.getSubmittedResponse() != null ? row.getSubmittedResponse() : row.getResponse();
+        return Json.read(json, Paper.Response.class);
+    }
+
+    /**
+     * A code, SQL or notebook answer is graded by the runner, which takes time and can be down.
+     * So it is put on the queue and the attempt waits in GRADING; work already graded during the
+     * exam (Submit for Grading) is not run a second time.
+     */
+    private Scoring.Mark queueLab(Attempt a, Paper.FrozenQuestion q, AttemptAnswer row) {
+        Paper.Response counted = counted(row);
+        row.setMaxMarks(q.marks());
+        if (counted == null || counted.isBlank()) {
+            row.setAwarded(0.0);
+            row.setGrading(Scoring.AUTO);
+            answers.save(row);
+            return new Scoring.Mark(0, q.marks(), Scoring.AUTO, false, false);
+        }
+        boolean alreadyGraded = Scoring.AUTO.equals(row.getGrading()) && row.getAwarded() != null
+                && LabGrading.fingerprint(counted).equals(row.getGradedHash());
+        if (alreadyGraded) return new Scoring.Mark(row.getAwarded(), q.marks(), Scoring.AUTO, null, true);
+        row.setAwarded(null);
+        row.setGrading(Kinds.GRADING_QUEUED);
+        answers.save(row);
+        boolean waiting = jobs.findByAttemptId(a.getId()).stream()
+                .anyMatch(j -> j.getQuestionId().equals(q.id()) && ("QUEUED".equals(j.getStatus()) || "RUNNING".equals(j.getStatus())));
+        if (!waiting) {
+            jobs.save(ExecutionJob.builder().id(UUID.randomUUID().toString()).attemptId(a.getId()).questionId(q.id())
+                    .status("QUEUED").tries(0).nextTryAt(now()).createdAt(now()).build());
+        }
+        return new Scoring.Mark(0, q.marks(), Kinds.GRADING_QUEUED, null, true);
+    }
+
+    /** Called when a queued grade lands: once nothing is left in the queue, the attempt gets its total. */
+    @Transactional
+    public Attempt settle(String attemptId) {
+        Attempt a = attempts.findById(attemptId).orElse(null);
+        if (a == null || a.isInProgress()) return a;
+        retotal(a);
+        return a;
+    }
+
+    private void applyTotal(Attempt a, Scoring.Total total, boolean queued) {
         a.setScore(total.score());
         a.setMaxScore(total.max());
         a.setPercent(total.percent());
-        a.setPassed(total.passed());
-        a.setStatus(total.pendingReview() ? Kinds.AWAITING_REVIEW : Kinds.GRADED);
+        a.setPassed(queued ? null : total.passed());
+        a.setStatus(queued ? Kinds.GRADING : total.pendingReview() ? Kinds.AWAITING_REVIEW : Kinds.GRADED);
         a.setGradedAt(now());
     }
 
@@ -561,6 +633,11 @@ public class AttemptService {
             if (frozenOf(a).allQuestions().stream().noneMatch(q -> q.id().equals(questionId))) continue;
             Double oldScore = a.getScore();
             swapKey(a, questionId, newKey);
+            // Code and SQL graded against the old key must be run again, not reused.
+            answers.findByAttemptIdAndQuestionId(a.getId(), questionId).ifPresent(row -> {
+                row.setGradedHash(null);
+                answers.save(row);
+            });
             grade(a);
             if (!Objects.equals(oldScore, a.getScore())) {
                 moved++;
@@ -590,7 +667,8 @@ public class AttemptService {
             marks.add(new Scoring.Mark(row == null || row.getAwarded() == null ? 0 : row.getAwarded(), q.marks(),
                     row == null || row.getGrading() == null ? Scoring.AUTO : row.getGrading(), null, row != null));
         }
-        applyTotal(a, Scoring.total(marks, config.passPercentOr(40), config.floor()));
+        boolean queued = marks.stream().anyMatch(m -> Kinds.GRADING_QUEUED.equals(m.grading()));
+        applyTotal(a, Scoring.total(marks, config.passPercentOr(40), config.floor()), queued);
         attempts.save(a);
     }
 

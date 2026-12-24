@@ -567,10 +567,24 @@ class PortalFlowTest {
                 null, clock.instant().plusSeconds(3600), 600, 1, null, 1.0, true, false, Paper.Config.empty()), staffId);
         assertTrue(assertThrows(ResponseStatusException.class, () -> builder.publish(empty.getId())).getReason().contains("at least one question"));
 
-        Assessment lab = builder.saveTest(null, new TestBuilder.TestInput(s.getId(), "SQL lab", "SQL_LAB", "STANDARD",
-                null, clock.instant().plusSeconds(3600), 600, 1, null, 1.0, true, false, Paper.Config.empty()), staffId);
+        // A coding question needs the code runner. With none set up, the test is refused, never published half-working.
+        Question coding = builder.saveQuestion(null, new TestBuilder.QuestionInput(course.getId(), "CODING", "Add two numbers", null,
+                "Basics", null, "EASY", "ACTIVE",
+                new Paper.Body("Print the sum.", null, null, null, null, null,
+                        new Paper.CodeSpec(List.of("python"), Map.of(), List.of(), null, null, null), null, null),
+                new Paper.Key(null, null, null, null, null, null, null, null,
+                        new Paper.CodeKey(List.of(new Paper.TestCase("t1", "1 2", "3", 1.0, true, null)), "EXACT", null,
+                                Map.of("python", "print(sum(map(int, input().split())))"), null), null, null), 5.0), staffId);
+        builder.verify(coding.getId());
+        Paper.Config withCode = new Paper.Config(null, null, null, 40.0, "FIRST", false, false, 3, false, true, true,
+                List.of(new Paper.Section("s1", "A", null, true, List.of(new Paper.Item(coding.getId(), 5.0, 0.0, null)))));
+        Assessment lab = builder.saveTest(null, new TestBuilder.TestInput(s.getId(), "Coding lab", "CODING_CHALLENGE", "STANDARD",
+                null, clock.instant().plusSeconds(3600), 600, 1, null, 1.0, true, false, withCode), staffId);
         assertTrue(builder.validate(lab, clock.instant()).stream().anyMatch(p -> p.contains("code runner")),
                 "a lab is refused until its runner exists, never published half-working");
+        // An incomplete coding question says what is missing.
+        assertTrue(TestBuilder.questionProblems("CODING", new Paper.Body("x", null, null, null, null, null), null).stream()
+                .anyMatch(p -> p.contains("test case")));
 
         // A question with no correct answer marked cannot be made active.
         assertThrows(ResponseStatusException.class, () -> builder.saveQuestion(null, new TestBuilder.QuestionInput(

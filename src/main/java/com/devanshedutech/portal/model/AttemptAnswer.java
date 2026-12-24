@@ -55,4 +55,25 @@ public class AttemptAnswer {
 
     @Column(name = "graded_by_id")
     private String gradedById;
+
+    /**
+     * For code and SQL: the answer as it stood when the student last pressed Submit for Grading.
+     * When present it is the one marked; otherwise the answer saved when the test ended is.
+     */
+    @Column(name = "submitted_response", columnDefinition = "TEXT")
+    private String submittedResponse;
+
+    @Column(name = "submitted_at")
+    private Instant submittedAt;
+
+    @Column(name = "submissions")
+    private Integer submissions;
+
+    /** What the runner found: cases passed, why one stopped. JSON, already safe to show a student. */
+    @Column(name = "auto_feedback", columnDefinition = "TEXT")
+    private String autoFeedback;
+
+    /** Fingerprint of the answer that feedback belongs to, so it is never reused for different work. */
+    @Column(name = "graded_hash", length = 64)
+    private String gradedHash;
 }
