@@ -9,15 +9,27 @@ www.devanshedutech.com with `PORTAL_ENABLED=true` and the front end built with
 
 | Piece | On the server (`/srv/devanshedutech`) | Undo |
 |---|---|---|
-| Backend | image `devanshedutech-backend:20261224-portal`, `BACKEND_TAG` in `.env` | `backups/pre-20261224-portal/rollback.sh` |
-| Front end | `frontend/releases/20261224-portal` | `backups/pre-fe-20261224-portal/rollback.sh` |
+| Backend | image `devanshedutech-backend:20261224-portal2`, `BACKEND_TAG` in `.env` | `backups/pre-20261224-portal2/rollback.sh` (back to the first portal release); `backups/pre-20261224-portal/rollback.sh` (back to before the portal) |
+| Front end | `frontend/releases/20261224-portal2` | same scripts; `backups/pre-fe-20261224-portal/rollback.sh` for before the portal |
 | Runner | `runner/` (compose project `devansh-runner`, with `docker-compose.server.yml`) | `docker compose -f docker-compose.yml -f docker-compose.server.yml down` there |
-| Database | 18 empty `portal_*` tables added; dump from before in `backups/pre-20261224-portal/database.dump` | `deploy/portal-drop.sql` |
+| Database | 18 `portal_*` tables added; dumps from before each release in `backups/pre-20261224-portal*/database.dump` | `deploy/portal-drop.sql` |
+
+Content on live, added at start-up by `PORTAL_INSTALL_PACKS` (through the ordinary test builder):
+- **Sample tests** in Full Stack Python Development (course `3`): practice, quiz, coding and SQL lab.
+- **30-day data practice** in Data Analytics with Gen AI: a basics check, SQL lab 1 (customers,
+  orders, employees; 10 questions), SQL lab 2 (messy orders and an A/B test; 8 questions), and
+  two projects (house rent, R²; telecom churn, F1). Built on the institute's own datasets, which
+  are packed into the build from `src/main/resources/portal-packs/thirty-day/` and are **not in
+  git**: copy them there before building, or the pack is simply not offered.
+- A test student, `test.student@devanshedutech.com`, enrolled in both courses. Remove it
+  (Tests → Students → Access: Removed) before real ranks matter.
+
+Verified on live on 2026-12-24 as that student: sign-in, profile, dashboard, a query on the
+practice database through the live runner, marking (4 of 4) and the result page.
 
 Runner settings on the server: 2 code sandboxes at once, 3 notebooks open at once at 512 MB
 each, default `runc` runtime. Its self-test passed there (49 checks). The portal started with
-no students, questions or tests: logins are created by staff from enrolled leads.
-Not yet done on live: a real student signing in and sitting a test end to end.
+no real students: logins are created by staff from enrolled leads.
 
 ## What the audit found (2026-12-24)
 
@@ -159,7 +171,8 @@ managed device or a lockdown browser, which is a separate integration.
 - `PORTAL_LOGINS_PER_ADDRESS` — student sign-ins a minute from one network address (default `150`)
 - `PORTAL_REMINDER_MS`, `PORTAL_SWEEP_MS` — how often reminders and the expiry job run
 - `PORTAL_DEMO_LOAD_STUDENTS` — development only: synthetic students for the load test
-- Runner's own, for a shared server: `RUNNER_DS_SESSIONS` (notebooks open at once), `RUNNER_DS_MEMORY_MB`
+- Runner's own, for a shared server: `RUNNER_DS_SESSIONS` (notebooks open at once), `RUNNER_DS_MEMORY_MB`, `RUNNER_SQL_LABS` (lab databases kept at once)
+- `PORTAL_INSTALL_PACKS` — ready-made practice to add once at start-up, as `pack@courseId` pairs (`sample`, `thirty-day`)
 
 ## Deploying (the steps that were followed on 2026-12-24)
 
