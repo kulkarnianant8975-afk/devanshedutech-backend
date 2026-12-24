@@ -194,6 +194,36 @@ public class StaffInsightsController {
         return result;
     }
 
+    // ------------------------------------------------------------------ attempts to look at
+
+    /**
+     * Attempts that ended automatically because the student kept leaving the test, and attempts
+     * flagged for the same reason while still running or after: newest first, last 60 days.
+     */
+    @GetMapping("/attention")
+    public List<Map<String, Object>> attention(Authentication auth) {
+        access.requireStaff(auth, Permission.ASSESSMENT_VIEW);
+        Set<String> scope = access.courseScope(auth);
+        java.time.Instant since = access.clock().instant().minus(java.time.Duration.ofDays(60));
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (Attempt a : attempts.findByFlaggedForReviewTrueOrFinalizedBy("POLICY")) {
+            if (Boolean.TRUE.equals(a.getVoided()) || a.getStartedAt() == null || a.getStartedAt().isBefore(since)) continue;
+            Assessment t = tests.findById(a.getTestId()).orElse(null);
+            if (t == null || (scope != null && !scope.contains(t.getCourseId()))) continue;
+            Set<String> batchScope = access.batchScope(auth, t.getCourseId());
+            if (batchScope != null && (a.getBatchId() == null || !batchScope.contains(a.getBatchId()))) continue;
+            boolean ended = "POLICY".equals(a.getFinalizedBy());
+            out.add(obj("attemptId", a.getId(), "testId", t.getId(), "test", t.getTitle(),
+                    "student", users.findById(a.getUserId()).map(User::displayNameOrEmail).orElse("Student"),
+                    "strikes", a.getStrikes(), "endedAutomatically", ended, "inProgress", a.isInProgress(),
+                    "at", ended ? a.getSubmittedAt() : a.getStartedAt(),
+                    "score", a.getScore(), "maxScore", a.getMaxScore(), "status", a.getStatus()));
+        }
+        out.sort(java.util.Comparator.comparing((Map<String, Object> m) -> (java.time.Instant) m.get("at"),
+                java.util.Comparator.nullsLast(java.util.Comparator.reverseOrder())));
+        return out;
+    }
+
     // ------------------------------------------------------------------ review requests
 
     @GetMapping("/reviews")

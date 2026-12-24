@@ -518,12 +518,14 @@ public class AttemptService {
 
     private EventResult record(Attempt a, Assessment t, String rawType, Long durationMs, String detail) {
         Paper.Config config = configOf(t);
-        int threshold = config.strikeThresholdOr(3);
+        int flagAt = config.flagAt(), submitAt = config.autoSubmitAt();
+        // What the student is counted against on screen: the automatic submission when there is one.
+        int shown = submitAt > 0 ? submitAt : flagAt;
         String type = rawType == null ? "" : rawType.trim().toUpperCase(java.util.Locale.ROOT);
         String category = INTEGRITY_TYPES.contains(type) ? "INTEGRITY"
                 : WEAK_TYPES.contains(type) ? "WEAK" : NETWORK_TYPES.contains(type) ? "NETWORK" : null;
         // Practice is unwatched, and fullscreen is only asked for in a strict exam.
-        if (category == null || t.isPractice()) return new EventResult(a.getStrikes(), threshold, "NONE", null);
+        if (category == null || t.isPractice()) return new EventResult(a.getStrikes(), shown, "NONE", null);
         if ("FULLSCREEN_EXIT".equals(type) && !"STRICT".equals(t.getPolicy())) category = "WEAK";
 
         Instant now = now();
@@ -534,33 +536,50 @@ public class AttemptService {
             if (durationMs != null) last.setDurationMs((last.getDurationMs() == null ? 0 : last.getDurationMs()) + Math.max(0, durationMs));
             if (!last.getType().contains(type)) last.setType(shorten(last.getType() + "+" + type, 64));
             events.save(last);
-            return new EventResult(a.getStrikes(), threshold, "NONE", null);
+            return new EventResult(a.getStrikes(), shown, "NONE", null);
         }
         events.save(IntegrityEvent.builder().id(UUID.randomUUID().toString()).attemptId(a.getId())
                 .type(shorten(type, 64)).category(category).serverAt(now).lastAt(now).merged(1)
                 .durationMs(durationMs == null ? null : Math.max(0, durationMs))
                 .detail(shorten(detail, 250)).build());
-        if (!"INTEGRITY".equals(category)) return new EventResult(a.getStrikes(), threshold, "NONE", null);
+        // Only leaving the test counts. A lost connection or a window that merely lost focus never does.
+        if (!"INTEGRITY".equals(category)) return new EventResult(a.getStrikes(), shown, "NONE", null);
 
         a.setStrikes(a.getStrikes() + 1);
-        String action = "WARN";
-        String message = "You left the test. Please stay on this page until you submit. Warning "
-                + a.getStrikes() + " of " + threshold + ".";
-        if (a.getStrikes() >= threshold) {
-            a.setFlaggedForReview(true);
-            action = "FLAGGED";
-            message = "You have left the test " + a.getStrikes() + " times. Your instructor will review this attempt. "
+        int strikes = a.getStrikes();
+        if (strikes >= flagAt) a.setFlaggedForReview(true);
+
+        if (submitAt > 0 && strikes >= submitAt) {
+            // The rule shown before the test started: the test ends here, with everything saved so far.
+            // Nothing is thrown away: the answers are marked like any other submission, and the
+            // instructor sees why and when it ended and can allow a retake.
+            events.save(IntegrityEvent.builder().id(UUID.randomUUID().toString()).attemptId(a.getId())
+                    .type("AUTO_SUBMITTED").category("INTEGRITY").serverAt(now.plusMillis(1)).lastAt(now.plusMillis(1)).merged(1)
+                    .detail("Left the test " + strikes + " times; the limit for this test is " + submitAt + ".").build());
+            attempts.save(a);
+            finalizeAttempt(a, "POLICY", now);
+            return new EventResult(strikes, shown, "SUBMITTED",
+                    "You left the test " + strikes + " times, so it has been submitted, as the rules said before you started. "
+                    + "The answers you had saved are kept and will be marked. If this was a mistake, ask your instructor for a review.");
+        }
+
+        String action = strikes >= flagAt ? "FLAGGED" : "WARN";
+        String message;
+        if (submitAt > 0) {
+            int left = submitAt - strikes;
+            message = "You left the test. That is " + strikes + " of " + submitAt + ". "
+                    + (left == 1 ? "This is the last warning: leave once more and the test is submitted with what you have saved."
+                                 : "After " + submitAt + " times the test is submitted automatically with what you have saved.")
+                    + (strikes >= flagAt ? " Your instructor will also review this attempt." : "")
+                    + " Your answers so far are saved; please stay on this page.";
+        } else if (strikes >= flagAt) {
+            message = "You have left the test " + strikes + " times. Your instructor will review this attempt. "
                     + "Your answers are saved and you can carry on.";
-            if ("STRICT".equals(t.getPolicy()) && Boolean.TRUE.equals(config.autoSubmitOnStrikes())) {
-                attempts.save(a);
-                finalizeAttempt(a, "POLICY", now);
-                return new EventResult(a.getStrikes(), threshold, "SUBMITTED",
-                        "This test was submitted because the rules shown before you started were broken "
-                        + a.getStrikes() + " times. Your saved answers are kept and you can ask for a review.");
-            }
+        } else {
+            message = "You left the test. Please stay on this page until you submit. Warning " + strikes + " of " + flagAt + ".";
         }
         attempts.save(a);
-        return new EventResult(a.getStrikes(), threshold, action, message);
+        return new EventResult(strikes, shown, action, message);
     }
 
     // ------------------------------------------------------------------ submit and grade

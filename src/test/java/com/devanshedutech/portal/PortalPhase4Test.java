@@ -578,4 +578,108 @@ class PortalPhase4Test {
         samples.add(course.getId(), staffId);
         assertEquals("SHOWN", samples.state(course.getId()), "adding again brings the same set back rather than a second copy");
     }
+
+    // ------------------------------------------------------------------ leaving the test five times
+
+    @Autowired com.devanshedutech.portal.repo.AttemptRepository attemptRepo;
+
+    @Test
+    @DisplayName("leaving the test five times submits it with the saved answers; staff see why, and can allow a retake")
+    void fiveLeavesSubmitTheTest() {
+        User asha = newStudent("Asha");
+        Question q1 = choice("Lists", "Lists", "b", null);
+        Question q2 = choice("Loops", "Loops", "a", null);
+        Assessment t = openTest("Watched", "STANDARD", List.of(section("A", null, q1, q2)));
+
+        Map<String, Object> details = views.testDetails(asha, t.getId());
+        assertEquals(5, details.get("autoSubmitAt"), "the rule is shown before the student starts");
+        assertEquals(3, details.get("strikeThreshold"));
+
+        Attempt a = attemptService.start(asha, t.getId(), false).attempt();
+        String lease = a.getLeaseId();
+        attemptService.save(asha, a.getId(), lease, List.of(pick(q1, 1, "b")));
+
+        // A lost connection and a window that only lost focus never count, however often they happen.
+        for (int i = 0; i < 8; i++) {
+            attemptService.event(asha, a.getId(), lease, i % 2 == 0 ? "OFFLINE" : "WINDOW_BLUR", 5000L, null);
+            clock.advance(Duration.ofSeconds(30));
+        }
+        assertEquals(0, attemptRepo.findById(a.getId()).orElseThrow().getStrikes());
+
+        String[] expected = {"WARN", "WARN", "FLAGGED", "FLAGGED"};
+        for (int i = 0; i < 4; i++) {
+            var r = attemptService.event(asha, a.getId(), lease, "VISIBILITY_HIDDEN", 3000L, null);
+            assertEquals(expected[i], r.action(), "leave " + (i + 1));
+            assertEquals(i + 1, r.strikes());
+            assertEquals(5, r.threshold(), "the student is counted against five");
+            assertTrue(r.message().contains((i + 1) + " of 5"));
+            if (i == 3) assertTrue(r.message().contains("last warning"), r.message());
+            // Several browser events within ten seconds are one incident, not several.
+            assertEquals("NONE", attemptService.event(asha, a.getId(), lease, "VISIBILITY_HIDDEN", 500L, null).action());
+            clock.advance(Duration.ofSeconds(40));
+        }
+        assertTrue(attemptRepo.findById(a.getId()).orElseThrow().isInProgress(), "still running after four");
+        assertTrue(attemptService.save(asha, a.getId(), lease, List.of(pick(q2, 1, "c"))).get(0).accepted());
+
+        var fifth = attemptService.event(asha, a.getId(), lease, "VISIBILITY_HIDDEN", 2000L, null);
+        assertEquals("SUBMITTED", fifth.action());
+        Attempt ended = attemptRepo.findById(a.getId()).orElseThrow();
+        assertFalse(ended.isInProgress());
+        assertEquals("POLICY", ended.getFinalizedBy());
+        assertEquals(5, ended.getStrikes());
+        assertNotNull(ended.getReceiptId());
+        assertEquals(4.0, ended.getScore(), "what was saved is marked: one right, one wrong, nothing thrown away");
+        assertEquals("FINISHED", assertThrows(PortalProblem.class,
+                () -> attemptService.save(asha, a.getId(), lease, List.of(pick(q2, 2, "a")))).code(), "no more changes");
+        assertTrue(events.findAll().stream().anyMatch(e -> a.getId().equals(e.getAttemptId()) && "AUTO_SUBMITTED".equals(e.getType())
+                && e.getDetail().contains("5 times")), "the reason is on the attempt's timeline");
+
+        // Staff see it in one list, with the reason, without opening every test.
+        Authentication admin = staff(Role.ADMIN);
+        Map<String, Object> row = staffApi.attention(admin).stream().filter(m -> a.getId().equals(m.get("attemptId"))).findFirst().orElseThrow();
+        assertEquals(true, row.get("endedAutomatically"));
+        assertEquals(5, row.get("strikes"));
+        assertEquals("Asha", row.get("student"));
+        assertTrue(analytics.exportCsv(t, null).contains("Submitted automatically: left the test 5 times"));
+        Authentication outsider = staff(Role.INSTRUCTOR);
+        assertTrue(staffApi.attention(outsider).stream().noneMatch(m -> a.getId().equals(m.get("attemptId"))), "only for courses they teach");
+
+        // If it was a genuine accident, setting the attempt aside lets the student sit the test again.
+        attemptService.voidAttempt(a.getId());
+        assertNotEquals(a.getId(), attemptService.start(asha, t.getId(), false).attempt().getId());
+        staff(Role.ADMIN);
+        assertTrue(staffApi.attention(admin).stream().noneMatch(m -> a.getId().equals(m.get("attemptId"))), "a set-aside attempt leaves the list");
+    }
+
+    @Test
+    @DisplayName("a test can set its own number, or switch automatic submission off")
+    void autoSubmitIsConfigurable() {
+        User asha = newStudent("Asha");
+        Question q1 = choice("Lists", "Lists", "b", null);
+        Paper.Config e = Paper.Config.empty();
+        java.util.function.BiFunction<String, Integer, Assessment> make = (title, after) -> {
+            Paper.Config config = new Paper.Config(e.syllabus(), e.allowedTools(), e.integrityRules(), e.passPercent(), e.rankingPolicy(),
+                    e.shuffleQuestions(), e.shuffleOptions(), 3, false, e.showSolutions(), e.floorAtZero(), List.of(section("A", null, q1)), after);
+            return builder.publish(builder.saveTest(null, new TestBuilder.TestInput(series("S " + title).getId(), title, "TOPIC_QUIZ", "STANDARD",
+                    clock.instant().minusSeconds(60), clock.instant().plusSeconds(6 * 3600), 1800, 1, null, 1.0, true, false, config), staffId).getId());
+        };
+        Assessment never = make.apply("Never", 0);
+        assertEquals(0, views.testDetails(asha, never.getId()).get("autoSubmitAt"));
+        Attempt a = attemptService.start(asha, never.getId(), false).attempt();
+        for (int i = 0; i < 9; i++) {
+            assertNotEquals("SUBMITTED", attemptService.event(asha, a.getId(), a.getLeaseId(), "VISIBILITY_HIDDEN", null, null).action());
+            clock.advance(Duration.ofSeconds(40));
+        }
+        Attempt still = attemptRepo.findById(a.getId()).orElseThrow();
+        assertTrue(still.isInProgress() && Boolean.TRUE.equals(still.getFlaggedForReview()), "flagged for a person, never ended");
+
+        Assessment two = make.apply("Two", 2);
+        Attempt b = attemptService.start(asha, two.getId(), false).attempt();
+        var once = attemptService.event(asha, b.getId(), b.getLeaseId(), "VISIBILITY_HIDDEN", null, null);
+        assertEquals("WARN", once.action());
+        assertTrue(once.message().contains("last warning"), "with a limit of two, the first leave is already the last warning");
+        clock.advance(Duration.ofSeconds(40));
+        assertEquals("SUBMITTED", attemptService.event(asha, b.getId(), b.getLeaseId(), "VISIBILITY_HIDDEN", null, null).action());
+        assertThrows(ResponseStatusException.class, () -> make.apply("Silly", 99));
+    }
 }

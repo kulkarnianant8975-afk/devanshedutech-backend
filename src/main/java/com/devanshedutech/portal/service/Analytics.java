@@ -183,11 +183,23 @@ public class Analytics {
                     a.getStatus(), done ? String.valueOf(a.getScore()) : "", done ? String.valueOf(a.getMaxScore()) : "",
                     done ? String.valueOf(a.getPercent()) : "", !done || a.getPassed() == null ? "" : a.getPassed() ? "yes" : "no",
                     done && rankOf.containsKey(a.getUserId()) ? String.valueOf(rankOf.get(a.getUserId())) : "",
-                    a.getSubmittedAt() == null ? "" : a.getSubmittedAt().toString(), a.getFinalizedBy() == null ? "" : a.getFinalizedBy(),
+                    a.getSubmittedAt() == null ? "" : a.getSubmittedAt().toString(), ended(a),
                     String.valueOf(a.getStrikes()), Boolean.TRUE.equals(a.getFlaggedForReview()) ? "yes" : "no")
                     .map(Csv::safeForSpreadsheet).toList());
         });
         return Csv.write(out);
+    }
+
+    /** How an attempt came to an end, in words a person reading the spreadsheet understands. */
+    private static String ended(Attempt a) {
+        if (a.getFinalizedBy() == null) return "";
+        return switch (a.getFinalizedBy()) {
+            case "STUDENT" -> "Submitted by the student";
+            case "EXPIRY" -> "Time ran out";
+            case "STAFF" -> "Closed by staff";
+            case "POLICY" -> "Submitted automatically: left the test " + a.getStrikes() + " times";
+            default -> a.getFinalizedBy();
+        };
     }
 
     private static String shorten(String s, int max) {

@@ -316,8 +316,9 @@ public class StudentViews {
                 "passPercent", config.passPercentOr(40),
                 "rankingPolicy", t.isPractice() ? "UNRANKED" : config.bestAttempt() ? "BEST" : "FIRST",
                 "releaseAt", t.getReleaseAt(),
-                "strikeThreshold", config.strikeThresholdOr(3),
-                "autoSubmitOnStrikes", "STRICT".equals(t.getPolicy()) && Boolean.TRUE.equals(config.autoSubmitOnStrikes()),
+                "strikeThreshold", config.flagAt(),
+                "autoSubmitAt", t.isPractice() ? 0 : config.autoSubmitAt(),
+                "autoSubmitOnStrikes", !t.isPractice() && config.autoSubmitAt() > 0,
                 "lateStartRule", "If you start late, the test still ends at the closing time, so you get less time.",
                 "labs", attemptService.labTypesOf(t),
                 "attempts", mine.stream().filter(a -> !Boolean.TRUE.equals(a.getVoided())).map(a -> obj(
@@ -347,7 +348,7 @@ public class StudentViews {
                 "lease", a.getLeaseId(),
                 "test", obj("id", t.getId(), "title", t.getTitle(), "kind", t.getKind(), "policy", t.getPolicy(),
                         "courseId", t.getCourseId(), "allowedTools", config.allowedTools(),
-                        "strikeThreshold", config.strikeThresholdOr(3)),
+                        "strikeThreshold", config.flagAt(), "autoSubmitAt", t.isPractice() ? 0 : config.autoSubmitAt()),
                 "sections", attemptService.frozenOf(a).sections(),
                 // Sections with their own limit: when each closes, on the server's clock.
                 "sectionTimers", attemptService.sectionView(a, attemptService.frozenOf(a), now()),

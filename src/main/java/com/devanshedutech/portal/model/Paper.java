@@ -96,7 +96,35 @@ public final class Paper {
                          Boolean shuffleQuestions, Boolean shuffleOptions,
                          Integer strikeThreshold, Boolean autoSubmitOnStrikes,
                          Boolean showSolutions, Boolean floorAtZero,
-                         List<Section> sections) {
+                         List<Section> sections, Integer autoSubmitAfter) {
+
+        /** How a test was described before {@code autoSubmitAfter} existed; such tests use the default. */
+        public Config(String syllabus, String allowedTools, String integrityRules, Double passPercent, String rankingPolicy,
+                      Boolean shuffleQuestions, Boolean shuffleOptions, Integer strikeThreshold, Boolean autoSubmitOnStrikes,
+                      Boolean showSolutions, Boolean floorAtZero, List<Section> sections) {
+            this(syllabus, allowedTools, integrityRules, passPercent, rankingPolicy, shuffleQuestions, shuffleOptions,
+                    strikeThreshold, autoSubmitOnStrikes, showSolutions, floorAtZero, sections, null);
+        }
+
+        /** Leaving the test this many times submits it. The institute's rule unless a test says otherwise. */
+        public static final int DEFAULT_AUTO_SUBMIT = 5;
+
+        /**
+         * How many times a student may leave the test (switch tab or app, leave fullscreen in a
+         * strict exam, open it somewhere else) before it is submitted for them with what they
+         * have saved. 0 means it is never submitted for this reason.
+         */
+        public int autoSubmitAt() {
+            if (autoSubmitAfter != null) return Math.max(0, autoSubmitAfter);
+            if (Boolean.TRUE.equals(autoSubmitOnStrikes)) return strikeThresholdOr(3);
+            return DEFAULT_AUTO_SUBMIT;
+        }
+
+        /** When the attempt is marked for the instructor's attention; never later than the automatic submission. */
+        public int flagAt() {
+            int flag = Math.max(1, strikeThresholdOr(3)), submit = autoSubmitAt();
+            return submit > 0 ? Math.min(flag, submit) : flag;
+        }
 
         public static Config empty() {
             return new Config(null, null, null, 40.0, "FIRST", false, false, 3, false, true, true, List.of());

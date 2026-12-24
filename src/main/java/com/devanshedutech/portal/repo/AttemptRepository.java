@@ -17,6 +17,7 @@ public interface AttemptRepository extends JpaRepository<Attempt, String> {
     List<Attempt> findByTestId(String testId);
     List<Attempt> findByTestIdIn(Collection<String> testIds);
     List<Attempt> findByStatus(String status);
+    List<Attempt> findByFlaggedForReviewTrueOrFinalizedBy(String finalizedBy);
 
     /** Attempts still open after their deadline: the closed-tab case the expiry job exists for. */
     @Query("select a from Attempt a where a.status = 'IN_PROGRESS' and a.deadlineAt < :cutoff")

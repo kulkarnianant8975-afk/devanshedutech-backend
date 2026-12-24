@@ -393,6 +393,9 @@ public class TestBuilder {
         double pass = config.passPercentOr(40);
         if (pass < 0 || pass > 100) out.add("The pass mark must be between 0 and 100 percent.");
         if (config.strikeThresholdOr(3) < 1) out.add("The integrity threshold must be at least 1.");
+        if (config.autoSubmitAfter() != null && (config.autoSubmitAfter() < 0 || config.autoSubmitAfter() > 50)) {
+            out.add("Automatic submission is set between 1 and 50 times, or 0 for never.");
+        }
 
         int count = 0;
         Set<String> seen = new HashSet<>();
