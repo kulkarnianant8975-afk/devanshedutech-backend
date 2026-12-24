@@ -9,10 +9,10 @@ www.devanshedutech.com with `PORTAL_ENABLED=true` and the front end built with
 
 | Piece | On the server (`/srv/devanshedutech`) | Undo |
 |---|---|---|
-| Backend | image `devanshedutech-backend:20261224-portal4`, `BACKEND_TAG` in `.env` | `backups/pre-20261224-portal4/rollback.sh` (one release back); `backups/pre-20261224-portal3/rollback.sh` (two back); `backups/pre-20261224-portal2/rollback.sh` (back to the first portal release); `backups/pre-20261224-portal/rollback.sh` (back to before the portal) |
-| Front end | `frontend/releases/20261224-portal4` | same scripts; `backups/pre-fe-20261224-portal/rollback.sh` for before the portal |
+| Backend | image `devanshedutech-backend:20261224-portal5`, `BACKEND_TAG` in `.env` | `backups/pre-20261224-portal5/rollback.sh` (one release back); `backups/pre-20261224-portal4/rollback.sh` (two back); `backups/pre-20261224-portal3/rollback.sh` (two back); `backups/pre-20261224-portal2/rollback.sh` (back to the first portal release); `backups/pre-20261224-portal/rollback.sh` (back to before the portal) |
+| Front end | `frontend/releases/20261224-portal5` | same scripts; `backups/pre-fe-20261224-portal/rollback.sh` for before the portal |
 | Runner | `runner/` (compose project `devansh-runner`, with `docker-compose.server.yml`) | `docker compose -f docker-compose.yml -f docker-compose.server.yml down` there |
-| Database | 18 `portal_*` tables added; dumps from before each release in `backups/pre-20261224-portal*/database.dump` | `deploy/portal-drop.sql` |
+| Database | 20 `portal_*` tables added; dumps from before each release in `backups/pre-20261224-portal*/database.dump` | `deploy/portal-drop.sql` |
 
 Content on live, added at start-up by `PORTAL_INSTALL_PACKS` (through the ordinary test builder):
 - **Sample tests** in Full Stack Python Development (course `3`): practice, quiz, coding and SQL lab.
@@ -152,6 +152,8 @@ phase against a local PostgreSQL and a local runner.
 - [x] `PracticeTest` (rules, no runner) and two live tests: every problem accepts its own
       reference in the real runner; C, C++, Java and JavaScript solutions are accepted too
 Routes: `/portal/practice`, `/portal/practice/:track`, `/portal/practice/:track/:problem`.
+Live since 2026-12-24 (release portal5); checked there as the test student: Python, C, Java and
+SQL problems accepted through the live runner, a locked problem refused, part points given.
 Not built: an editor for staff to add their own practice problems (today they are added to
 the two JSON files and shipped with a release).
 
