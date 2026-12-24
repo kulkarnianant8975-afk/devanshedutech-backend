@@ -300,6 +300,15 @@ public class LabService {
         }
     }
 
+    /**
+     * Which lab database a question uses. Questions that only read, and share the same data,
+     * share one database for that student's attempt: a test with ten questions on one dataset
+     * then needs one copy per student, not ten. A question that may change data keeps its own.
+     */
+    static String sqlEnv(String attemptId, String questionId, String mode, String setup) {
+        return "write".equals(mode) ? envId(attemptId, questionId) : envId(attemptId, "data:" + (setup == null ? 0 : setup.hashCode()) + ":" + (setup == null ? 0 : setup.length()));
+    }
+
     public Map<String, Object> runSql(User student, String attemptId, String lease, String questionId, String sql, boolean reset) {
         Attempt a = attemptService.requireWritable(student, attemptId, lease);
         Paper.FrozenQuestion q = question(a, questionId, "SQL");
@@ -309,7 +318,7 @@ public class LabService {
         }
         String mode = q.body().sql() == null || q.body().sql().mode() == null ? "read" : q.body().sql().mode();
         String setup = key.sql().fixtures().get(0).setup();
-        String env = envId(attemptId, questionId);
+        String env = sqlEnv(attemptId, questionId, mode, setup);
         if (reset && (sql == null || sql.isBlank())) {
             withPlace(() -> { runner.sqlReset(env); return null; });
             return obj("ok", true, "reset", true);
@@ -337,9 +346,18 @@ public class LabService {
 
     /** Closes whatever labs an attempt left open. Best effort: the runner also clears idle ones itself. */
     public void cleanUp(Attempt a) {
+        Map<String, Paper.Key> keys = attemptService.keysOf(a);
+        java.util.Set<String> closed = new java.util.HashSet<>();
         for (Paper.FrozenQuestion q : attemptService.frozenOf(a).allQuestions()) {
             try {
-                if ("SQL".equals(q.type())) runner.sqlReset(envId(a.getId(), q.id()));
+                if ("SQL".equals(q.type())) {
+                    Paper.Key key = keys.get(q.id());
+                    String mode = q.body().sql() == null || q.body().sql().mode() == null ? "read" : q.body().sql().mode();
+                    String setup = key == null || key.sql() == null || key.sql().fixtures() == null || key.sql().fixtures().isEmpty()
+                            ? null : key.sql().fixtures().get(0).setup();
+                    String env = sqlEnv(a.getId(), q.id(), mode, setup);
+                    if (closed.add(env)) runner.sqlReset(env);
+                }
                 if ("DATA_SCIENCE".equals(q.type())) runner.dsClose(envId(a.getId(), q.id()));
             } catch (RuntimeException ignored) {
                 // The runner sweeps idle labs after twenty minutes.

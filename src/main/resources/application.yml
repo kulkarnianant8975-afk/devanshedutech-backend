@@ -221,6 +221,8 @@ app:
     sweep-ms: ${PORTAL_SWEEP_MS:20000}
     # Notices always appear inside the portal. Sending them on WhatsApp as well is off unless asked for.
     notify-whatsapp: ${PORTAL_NOTIFY_WHATSAPP:false}
+    # Ready-made practice to add once at start-up, as pack@courseId pairs separated by commas.
+    install-packs: ${PORTAL_INSTALL_PACKS:}
     # Student sign-ins allowed per minute from one network address. A computer lab shares one address.
     logins-per-address-per-minute: ${PORTAL_LOGINS_PER_ADDRESS:150}
     # Development only: extra synthetic students for the load test (see loadtest/README.md).

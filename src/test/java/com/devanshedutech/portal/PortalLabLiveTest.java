@@ -485,4 +485,70 @@ class PortalLabLiveTest {
         assertEquals(8.0, graded(a.getId()).getScore());
         assertEquals(Kinds.GRADED, attempts.findById(a.getId()).orElseThrow().getStatus());
     }
+
+    // ------------------------------------------------------------------ the 30-day practice pack
+
+    @Autowired com.devanshedutech.portal.service.ThirtyDayPack thirtyDay;
+    @Autowired com.devanshedutech.portal.repo.AssessmentRepository testRepo;
+
+    @Test
+    @DisplayName("30-day pack: every lab question passes its own check, students share one lab database per test, answers are marked")
+    void thirtyDayPack() {
+        org.junit.jupiter.api.Assumptions.assumeTrue(thirtyDay.available(), "the course data files are not in this build");
+        List<String> made = thirtyDay.add(course.getId(), staffId);
+        assertEquals(List.of("Check: data basics", "SQL lab 1: customers, orders and employees", "SQL lab 2: clean messy orders, read an A/B test",
+                "Project: predict house rent", "Project: who will leave? (telecom churn)"), made, "nothing left out, nothing left as a draft");
+        assertEquals("SHOWN", thirtyDay.state(course.getId()));
+        assertThrows(org.springframework.web.server.ResponseStatusException.class, () -> thirtyDay.add(course.getId(), staffId));
+
+        Map<String, Assessment> byTitle = testRepo.findByCourseId(course.getId()).stream().collect(java.util.stream.Collectors.toMap(Assessment::getTitle, t -> t));
+        User asha = student("Asha"), bala = student("Bala");
+
+        for (String title : List.of("SQL lab 1: customers, orders and employees", "SQL lab 2: clean messy orders, read an A/B test")) {
+            Assessment lab = byTitle.get(title);
+            Attempt a = attemptService.start(asha, lab.getId(), false).attempt();
+            Attempt b = attemptService.start(bala, lab.getId(), false).attempt();
+            var qs = attemptService.frozenOf(a).allQuestions();
+            Map<String, Paper.Key> keys = attemptService.keysOf(a);
+            assertTrue(qs.size() >= 8, title + " has all its questions");
+            String paper = Json.write(views.paper(a));
+            assertFalse(paper.contains("Zoya Khan") || paper.contains("visitor_id % 11"), "the second data set leaked");
+            assertFalse(paper.contains("having count(*) > 1"), "a reference query leaked");
+
+            // Two questions on the same data use the same lab database for one student.
+            Map<String, Object> first = labs.runSql(asha, a.getId(), a.getLeaseId(), qs.get(0).id(), "select current_database()", false);
+            Map<String, Object> second = labs.runSql(asha, a.getId(), a.getLeaseId(), qs.get(1).id(), "select current_database()", false);
+            Map<String, Object> other = labs.runSql(bala, b.getId(), b.getLeaseId(), qs.get(0).id(), "select current_database()", false);
+            assertEquals(first.get("rows"), second.get("rows"), "one database per student for the whole lab");
+            assertNotEquals(first.get("rows"), other.get("rows"), "never shared between students");
+            assertEquals(false, labs.runSql(asha, a.getId(), a.getLeaseId(), qs.get(0).id(), "delete from " + (title.contains("lab 1") ? "orders" : "ab_test"), false).get("ok"), "read-only");
+
+            // Asha answers every question correctly; Bala answers the first one only, and wrongly.
+            List<AttemptService.SaveItem> right = new java.util.ArrayList<>();
+            double total = 0;
+            for (var q : qs) {
+                right.add(sql(questions.findById(q.id()).orElseThrow(), 1, keys.get(q.id()).sql().reference()));
+                total += q.marks();
+            }
+            attemptService.save(asha, a.getId(), a.getLeaseId(), right);
+            attemptService.save(bala, b.getId(), b.getLeaseId(), List.of(sql(questions.findById(qs.get(0).id()).orElseThrow(), 1, "select 1 as customer_name, 2 as age")));
+            attemptService.submit(asha, a.getId(), a.getLeaseId());
+            attemptService.submit(bala, b.getId(), b.getLeaseId());
+            assertEquals(total, graded(a.getId()).getScore(), title + ": every reference answer earns its marks");
+            assertEquals(0.0, graded(b.getId()).getScore(), title + ": a made-up answer earns nothing");
+        }
+
+        // The projects: the starter notebook is a valid submission that earns some, not all, of the marks.
+        for (String title : List.of("Project: predict house rent", "Project: who will leave? (telecom churn)")) {
+            Attempt a = attemptService.start(asha, byTitle.get(title).getId(), false).attempt();
+            var q = attemptService.frozenOf(a).allQuestions().get(0);
+            attemptService.save(asha, a.getId(), a.getLeaseId(), List.of(new AttemptService.SaveItem(q.id(), 1,
+                    new Paper.Response(null, null, null, null, null, q.body().ds().starterCells()), false, true)));
+            attemptService.submit(asha, a.getId(), a.getLeaseId());
+            Attempt done = graded(a.getId());
+            System.out.println("30-DAY STARTER SCORE " + title + " -> " + done.getScore() + " of " + done.getMaxScore()
+                    + " " + answers.findByAttemptId(a.getId()).get(0).getAutoFeedback());
+            assertTrue(done.getScore() > 0 && done.getScore() < done.getMaxScore(), title + ": the starter earns part marks, leaving room to improve (" + done.getScore() + ")");
+        }
+    }
 }

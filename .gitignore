@@ -41,3 +41,8 @@ maven-settings.xml
 
 
 .env
+
+# Course datasets used by the built-in practice packs. They are the institute's teaching
+# material, so they are built into the application but kept out of this public repository.
+src/main/resources/portal-packs/*/*.csv
+src/main/resources/portal-packs/*/*.sql

@@ -240,6 +240,10 @@ PG_LOCK = threading.Lock()
 TEMPLATE_LOCKS = {}
 ENVS = {}                       # env id -> {"db", "role", "password", "fixture", "mode", "used"}
 ENV_IDLE_SECONDS = 20 * 60
+# Lab databases live in memory, so the number kept at once is capped. When the cap is reached
+# the one that has been idle longest makes room; a read-only lab is rebuilt unnoticed on the
+# student's next query, so those go first.
+MAX_ENVS = max(4, int(os.environ.get("RUNNER_SQL_LABS", "40")))
 STATEMENT_SECONDS = 5
 IDENT = re.compile(r"^[a-z0-9_]{1,50}$")
 
@@ -328,6 +332,13 @@ def get_env(env_id, setup, mode, reset=False):
         drop_env(env)
         env = None
     if not env:
+        victim = None
+        with PG_LOCK:
+            if key and len(ENVS) >= MAX_ENVS:
+                oldest = sorted(ENVS.items(), key=lambda kv: (kv[1]["mode"] == "write", kv[1]["used"]))[0]
+                victim = ENVS.pop(oldest[0])
+        if victim:
+            drop_env(victim)
         env = create_env(setup, mode)
         if key:
             with PG_LOCK:

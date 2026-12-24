@@ -131,32 +131,52 @@ public class StaffInsightsController {
                 .contentType(new MediaType("text", "csv", StandardCharsets.UTF_8)).body(body);
     }
 
-    // ------------------------------------------------------------------ sample tests
+    // ------------------------------------------------------------------ ready-made practice
 
     @org.springframework.beans.factory.annotation.Autowired
     private com.devanshedutech.portal.service.SampleContent samples;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.devanshedutech.portal.service.ThirtyDayPack thirtyDay;
 
-    @GetMapping("/courses/{courseId}/sample")
-    public Map<String, Object> sampleState(@PathVariable String courseId, Authentication auth) {
+    /** The ready-made sets a course can be given with one press, and whether it has each. */
+    @GetMapping("/courses/{courseId}/packs")
+    public List<Map<String, Object>> packs(@PathVariable String courseId, Authentication auth) {
         access.requireCourse(auth, Permission.ASSESSMENT_VIEW, courseId);
-        return obj("state", samples.state(courseId));
+        List<Map<String, Object>> out = new ArrayList<>();
+        out.add(obj("id", "sample", "title", "Sample tests",
+                "about", "A practice set, a short quiz with one written answer to mark, and a coding lab. For seeing how the portal looks to a student.",
+                "state", samples.state(courseId)));
+        if (thirtyDay.available()) {
+            out.add(obj("id", "thirty-day", "title", "30-day data practice",
+                    "about", "Built on the course datasets: a basics check, two SQL labs (customers and orders; messy data and an A/B test) and two projects (house rent, telecom churn).",
+                    "state", thirtyDay.state(courseId)));
+        }
+        return out;
     }
 
-    /** Adds a small, labelled set of sample tests to a course, so the portal can be seen working. */
-    @PostMapping("/courses/{courseId}/sample")
-    public Map<String, Object> addSample(@PathVariable String courseId, Authentication auth, HttpServletRequest request) {
+    /** Adds a ready-made set to a course. Lab questions are checked in the runner on the way, so this can take a minute. */
+    @PostMapping("/courses/{courseId}/packs/{pack}")
+    public Map<String, Object> addPack(@PathVariable String courseId, @PathVariable String pack, Authentication auth, HttpServletRequest request) {
         User actor = access.requireCourse(auth, Permission.ASSESSMENT_MANAGE, courseId);
-        List<String> made = samples.add(courseId, actor.getId());
-        audit.record(actor, "PORTAL_SAMPLE_ADDED", "COURSE", courseId, String.join(", ", made), request);
-        return obj("state", samples.state(courseId), "tests", made);
+        List<String> made = switch (pack) {
+            case "sample" -> samples.add(courseId, actor.getId());
+            case "thirty-day" -> thirtyDay.add(courseId, actor.getId());
+            default -> throw new ResponseStatusException(HttpStatus.NOT_FOUND, "There is no such set.");
+        };
+        audit.record(actor, "PORTAL_PACK_ADDED", "COURSE", courseId, pack + ": " + String.join("; ", made), request);
+        return obj("pack", pack, "result", made);
     }
 
-    @org.springframework.web.bind.annotation.DeleteMapping("/courses/{courseId}/sample")
-    public Map<String, Object> hideSample(@PathVariable String courseId, Authentication auth, HttpServletRequest request) {
+    @org.springframework.web.bind.annotation.DeleteMapping("/courses/{courseId}/packs/{pack}")
+    public Map<String, Object> hidePack(@PathVariable String courseId, @PathVariable String pack, Authentication auth, HttpServletRequest request) {
         User actor = access.requireCourse(auth, Permission.ASSESSMENT_MANAGE, courseId);
-        samples.hide(courseId, actor.getId());
-        audit.record(actor, "PORTAL_SAMPLE_HIDDEN", "COURSE", courseId, null, request);
-        return obj("state", samples.state(courseId));
+        switch (pack) {
+            case "sample" -> samples.hide(courseId, actor.getId());
+            case "thirty-day" -> thirtyDay.hide(courseId, actor.getId());
+            default -> throw new ResponseStatusException(HttpStatus.NOT_FOUND, "There is no such set.");
+        }
+        audit.record(actor, "PORTAL_PACK_HIDDEN", "COURSE", courseId, pack, request);
+        return obj("pack", pack, "state", "HIDDEN");
     }
 
     // ------------------------------------------------------------------ question import

@@ -125,12 +125,42 @@ public class JobWorker {
             LabGrading.Graded graded = grading.grade(q, attemptService.keysOf(a).get(q.id()), counted);
             store(row, graded, counted);
             finish(job, "DONE", null);
-            attemptService.settle(a.getId());
         } catch (Runner.Unavailable e) {
             retryOrGiveUp(job, e.getMessage());
+            return;
         } catch (RuntimeException e) {
             log.error("Grading job {} failed", jobId, e);
             retryOrGiveUp(job, "Automatic grading failed.");
+            return;
+        }
+        // The mark is stored. Totalling the attempt is a separate step: it must never send a
+        // finished job back to be graded again.
+        settle(job.getAttemptId());
+    }
+
+    /**
+     * Re-totals an attempt after a mark has landed. Several answers of one attempt are often
+     * graded at the same moment, and each wants to write the total; whoever loses that race
+     * reads the answers again and tries once more, so the total that stays is always computed
+     * from every mark that has been stored.
+     */
+    private void settle(String attemptId) {
+        for (int attempt = 1; ; attempt++) {
+            try {
+                attemptService.settle(attemptId);
+                return;
+            } catch (org.springframework.dao.OptimisticLockingFailureException e) {
+                if (attempt >= 8) {
+                    log.warn("Attempt {} could not be re-totalled after a grade; the next grade or a staff action will do it.", attemptId);
+                    return;
+                }
+                try {
+                    Thread.sleep(25L * attempt + java.util.concurrent.ThreadLocalRandom.current().nextInt(40));
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
+            }
         }
     }
 
@@ -163,7 +193,7 @@ public class JobWorker {
             }
         });
         finish(job, "FAILED", job.getError());
-        attemptService.settle(job.getAttemptId());
+        settle(job.getAttemptId());
     }
 
     private void finish(ExecutionJob job, String status, String error) {
@@ -190,7 +220,7 @@ public class JobWorker {
                 n++;
             }
         }
-        if (n > 0) attemptService.settle(attemptId);
+        if (n > 0) settle(attemptId);
         return n;
     }
 

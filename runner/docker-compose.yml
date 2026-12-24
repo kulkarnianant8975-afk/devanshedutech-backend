@@ -16,6 +16,8 @@ services:
       # service can take from the machine for notebooks.
       RUNNER_DS_SESSIONS: ${RUNNER_DS_SESSIONS:-4}
       RUNNER_DS_MEMORY_MB: ${RUNNER_DS_MEMORY_MB:-768}
+      # SQL lab databases kept at once (they live in the lab database's memory).
+      RUNNER_SQL_LABS: ${RUNNER_SQL_LABS:-40}
       SANDBOX_RUNTIME: ${SANDBOX_RUNTIME:-}
       SANDBOX_PG_DSN: postgresql://postgres:${SANDBOX_PG_PASSWORD:?set SANDBOX_PG_PASSWORD}@sandbox-pg:5432/postgres
     volumes:
