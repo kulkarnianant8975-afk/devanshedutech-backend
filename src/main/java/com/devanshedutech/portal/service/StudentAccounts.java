@@ -132,6 +132,76 @@ public class StudentAccounts {
         return new Created(user, profile, password);
     }
 
+    /** The student who already signs in with this mobile number or email, if there is one. */
+    public Optional<User> findStudent(String mobile, String email) {
+        String phone = Lead.normalizePhone(mobile);
+        if (phone != null && phone.length() >= 10) {
+            Optional<User> byPhone = profiles.findFirstByPhone(phone).flatMap(p -> users.findById(p.getUserId()));
+            if (byPhone.isPresent()) return byPhone;
+        }
+        if (email != null && !email.isBlank()) {
+            return users.findByEmailIgnoreCase(email.trim()).filter(u -> u.role() == Role.STUDENT);
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * Creates a login for a student typed in by staff, without needing them in the CRM first.
+     * They sign in with the mobile number or the email, whichever was given; at least one is
+     * needed. When staff type the password it is kept only as a hash, like any other; when they
+     * leave it empty a one-time password is made and returned once.
+     *
+     * @param mustChange whether the student has to choose their own password at first sign-in
+     */
+    @Transactional
+    public Created createDirect(String name, String mobile, String email, String password, boolean mustChange, String actorId) {
+        String fullName = name == null ? "" : name.trim().replaceAll("\\s+", " ");
+        if (fullName.length() < 2 || fullName.length() > 80) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Type the student's name.");
+        }
+        boolean hasMobile = mobile != null && !mobile.isBlank();
+        String phone = hasMobile ? Lead.normalizePhone(mobile) : null;
+        if (hasMobile && (phone == null || phone.length() < 10)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "The mobile number needs 10 digits.");
+        }
+        String mail = email == null || email.isBlank() ? null : email.trim().toLowerCase(Locale.ROOT);
+        if (phone == null && mail == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Give a mobile number or an email. The student signs in with it.");
+        }
+        if (mail != null && (!mail.matches("[^\\s@]+@[^\\s@]+\\.[^\\s@]+") || mail.length() > 254)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "That email address is not valid.");
+        }
+        if (phone != null && profiles.findFirstByPhone(phone).isPresent()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Another student already signs in with this mobile number.");
+        }
+        String accountEmail = mail != null ? mail : phone + NO_EMAIL_DOMAIN;
+        if (users.findByEmailIgnoreCase(accountEmail).isPresent()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "This email already belongs to an account (a member of staff, or another student). Use a different email, or only the mobile number.");
+        }
+        boolean typed = password != null && !password.isBlank();
+        if (typed && !com.devanshedutech.security.PasswordPolicy.validNewPassword(password)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "The password needs at least 8 characters.");
+        }
+        String secret = typed ? password : newPassword();
+
+        User user = User.builder().id(UUID.randomUUID().toString()).email(accountEmail)
+                .password(passwordEncoder.encode(secret)).displayName(fullName).phone(phone).active(true).createdById(actorId).build();
+        user.setRole(Role.STUDENT);
+        users.save(user);
+
+        // If the CRM already knows this number, keep the two connected.
+        String leadId = null;
+        if (phone != null) {
+            leadId = leads.findByPhoneNormalized(phone).stream()
+                    .filter(l -> l.getDeletedAt() == null && profiles.findFirstByLeadId(l.getId()).isEmpty())
+                    .map(Lead::getId).findFirst().orElse(null);
+        }
+        StudentProfile profile = profiles.save(StudentProfile.builder().userId(user.getId()).leadId(leadId).phone(phone).alias(newAlias())
+                .mustChangePassword(!typed || mustChange).createdById(actorId).createdAt(Instant.now()).build());
+        return new Created(user, profile, typed ? null : secret);
+    }
+
     /** A fresh one-time password, for a student who has forgotten theirs. */
     @Transactional
     public String resetPassword(String userId) {

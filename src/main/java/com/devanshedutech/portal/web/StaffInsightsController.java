@@ -194,6 +194,62 @@ public class StaffInsightsController {
         return result;
     }
 
+    // ------------------------------------------------------------------ adding a student directly
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.devanshedutech.repository.BatchRepository batchRepo;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.devanshedutech.repository.CourseRepository courseRepo;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.devanshedutech.portal.repo.StudentProfileRepository profileRepo;
+
+    public record DirectStudent(String name, String mobile, String email, String courseId, String batchId, String newBatchName,
+                                String password, Boolean mustChangePassword) {}
+
+    /**
+     * Adds a student from one small form: name, a mobile number or email to sign in with, and
+     * optionally a batch (an existing one, or a new one named here). The student need not be in
+     * the CRM. Someone who already has a portal login is simply added to this course.
+     */
+    @PostMapping("/students/new")
+    @Transactional
+    public Map<String, Object> addStudent(@RequestBody DirectStudent body, Authentication auth, HttpServletRequest request) {
+        String courseId = body.courseId() == null ? "" : body.courseId();
+        User actor = access.requireCourse(auth, Permission.ASSESSMENT_MANAGE, courseId);
+        var course = courseRepo.findById(courseId).orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose a course."));
+
+        String batchId = body.batchId() == null || body.batchId().isBlank() ? null : body.batchId();
+        String newBatch = body.newBatchName() == null ? "" : body.newBatchName().trim();
+        if (!newBatch.isEmpty()) {
+            if (newBatch.length() > 60) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Keep the batch name under 60 characters.");
+            // A batch of that name on this course is reused rather than made twice.
+            var same = batchRepo.findAllByOrderByStartDateAsc().stream()
+                    .filter(b -> courseId.equals(b.getCourseId()) && newBatch.equalsIgnoreCase(b.getName())).findFirst();
+            // RUNNING, not OPEN: a batch made here is one students are already in, so the CRM's
+            // follow-up messages never offer it to enquiries as an upcoming intake.
+            batchId = same.orElseGet(() -> batchRepo.save(com.devanshedutech.model.Batch.builder().id(UUID.randomUUID().toString())
+                    .courseId(courseId).courseName(course.getName()).name(newBatch).startDate(access.today()).status("RUNNING").build())).getId();
+            if (same.isEmpty()) audit.record(actor, "PORTAL_BATCH_CREATED", "COURSE", courseId, newBatch, request);
+        }
+
+        User existing = accounts.findStudent(body.mobile(), body.email()).orElse(null);
+        if (existing != null) {
+            accounts.enrol(existing.getId(), courseId, batchId, "PAID", "ACTIVE", null, actor.getId());
+            audit.record(actor, "PORTAL_ENROLMENT_SAVED", "USER", existing.getId(), "Added to course " + courseId, request);
+            return obj("userId", existing.getId(), "name", existing.displayNameOrEmail(), "existing", true, "batchId", batchId);
+        }
+        boolean mustChange = !Boolean.FALSE.equals(body.mustChangePassword());
+        StudentAccounts.Created created = accounts.createDirect(body.name(), body.mobile(), body.email(), body.password(), mustChange, actor.getId());
+        accounts.enrol(created.user().getId(), courseId, batchId, "PAID", "ACTIVE", null, actor.getId());
+        audit.record(actor, "PORTAL_STUDENT_CREATED", "USER", created.user().getId(), "Portal login for " + created.user().displayNameOrEmail(), request);
+        String mail = created.user().getEmail();
+        return obj("userId", created.user().getId(), "name", created.user().displayNameOrEmail(), "existing", false, "batchId", batchId,
+                "signInWith", created.profile().getPhone() != null ? created.profile().getPhone() : mail,
+                "alsoSignInWith", created.profile().getPhone() != null && !mail.endsWith(".invalid") ? mail : null,
+                "oneTimePassword", created.oneTimePassword(),
+                "mustChangePassword", Boolean.TRUE.equals(created.profile().getMustChangePassword()));
+    }
+
     // ------------------------------------------------------------------ attempts to look at
 
     /**

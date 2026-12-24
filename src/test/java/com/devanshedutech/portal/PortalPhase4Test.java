@@ -682,4 +682,65 @@ class PortalPhase4Test {
         assertEquals("SUBMITTED", attemptService.event(asha, b.getId(), b.getLeaseId(), "VISIBILITY_HIDDEN", null, null).action());
         assertThrows(ResponseStatusException.class, () -> make.apply("Silly", 99));
     }
+
+    // ------------------------------------------------------------------ adding a student from one form
+
+    @Test
+    @DisplayName("a student is added from one form, without the CRM; they sign in with the mobile or email given")
+    void addStudentDirectly() {
+        Authentication admin = staff(Role.ADMIN);
+        var req = new MockHttpServletRequest();
+        String mobile = String.valueOf(phoneCounter++);
+
+        // Email only, password typed by staff, a batch that does not exist yet.
+        Map<String, Object> made = staffApi.addStudent(new StaffInsightsController.DirectStudent("  Krishna   W ", null, "Krishna.W@Example.com",
+                course.getId(), null, "Evening 2027", "Welcome@123", true), admin, req);
+        assertEquals("Krishna W", made.get("name"));
+        assertEquals(false, made.get("existing"));
+        assertEquals("krishna.w@example.com", made.get("signInWith"));
+        assertNull(made.get("oneTimePassword"), "a password staff typed is never sent back");
+        assertEquals(true, made.get("mustChangePassword"));
+        User krishna = users.findById((String) made.get("userId")).orElseThrow();
+        assertEquals(Role.STUDENT, krishna.role());
+        assertEquals("krishna.w@example.com", accounts.resolveLogin("KRISHNA.W@example.com").orElseThrow());
+        Batch evening = batches.findAll().stream().filter(b -> "Evening 2027".equals(b.getName())).findFirst().orElseThrow();
+        assertEquals("RUNNING", evening.getStatus(), "not offered to enquiries as an upcoming intake");
+        assertEquals(course.getId(), evening.getCourseId());
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> enrolled = (List<Map<String, Object>>) extras.profile(krishna).get("courses");
+        assertEquals("Evening 2027", enrolled.get(0).get("batch"));
+        assertNull(extras.profile(krishna).get("mobile"));
+
+        // Mobile only, no password: a one-time password is made and shown once. The same batch name is reused.
+        Map<String, Object> second = staffApi.addStudent(new StaffInsightsController.DirectStudent("Meera", mobile, null,
+                course.getId(), null, "evening 2027", null, null), admin, req);
+        assertNotNull(second.get("oneTimePassword"));
+        assertEquals(1, batches.findAll().stream().filter(b -> "Evening 2027".equalsIgnoreCase(b.getName())).count());
+        assertTrue(accounts.resolveLogin(mobile).isPresent());
+
+        // The same person again, on another course: added to that course, no second login.
+        String otherId = UUID.randomUUID().toString();
+        Course other = courses.save(Course.builder().id(otherId).name("SQL " + otherId.substring(0, 6)).slug("c-" + otherId).build());
+        Map<String, Object> again = staffApi.addStudent(new StaffInsightsController.DirectStudent("Meera", mobile, null,
+                other.getId(), null, null, "Ignored@123", null), admin, req);
+        assertEquals(true, again.get("existing"));
+        assertEquals(second.get("userId"), again.get("userId"));
+
+        // What is refused, and why.
+        java.util.function.Function<StaffInsightsController.DirectStudent, String> refused = d ->
+                assertThrows(ResponseStatusException.class, () -> staffApi.addStudent(d, admin, req)).getReason();
+        assertTrue(refused.apply(new StaffInsightsController.DirectStudent("", "9" + mobile.substring(1), null, course.getId(), null, null, null, null)).contains("name"));
+        assertTrue(refused.apply(new StaffInsightsController.DirectStudent("No Contact", null, null, course.getId(), null, null, null, null)).contains("mobile number or an email"));
+        assertTrue(refused.apply(new StaffInsightsController.DirectStudent("Short", "12345", null, course.getId(), null, null, null, null)).contains("10 digits"));
+        assertTrue(refused.apply(new StaffInsightsController.DirectStudent("Weak", null, "weak@example.com", course.getId(), null, null, "abc", null)).contains("8 characters"));
+        User staffUser = users.findAll().stream().filter(u -> u.role() == Role.ADMIN).findFirst().orElseThrow();
+        assertTrue(refused.apply(new StaffInsightsController.DirectStudent("Boss", null, staffUser.getEmail(), course.getId(), null, null, null, null)).contains("already belongs"),
+                "a member of staff's address can never become a student login");
+        assertEquals(Role.ADMIN, users.findById(staffUser.getId()).orElseThrow().role());
+
+        // An instructor can add students only to a course they teach.
+        Authentication outsider = staff(Role.INSTRUCTOR);
+        assertThrows(ResponseStatusException.class, () -> staffApi.addStudent(
+                new StaffInsightsController.DirectStudent("Nope", null, "nope@example.com", course.getId(), null, null, null, null), outsider, req));
+    }
 }
