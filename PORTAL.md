@@ -9,10 +9,10 @@ www.devanshedutech.com with `PORTAL_ENABLED=true` and the front end built with
 
 | Piece | On the server (`/srv/devanshedutech`) | Undo |
 |---|---|---|
-| Backend | image `devanshedutech-backend:20261224-portal5`, `BACKEND_TAG` in `.env` | `backups/pre-20261224-portal5/rollback.sh` (one release back); `backups/pre-20261224-portal4/rollback.sh` (two back); `backups/pre-20261224-portal3/rollback.sh` (two back); `backups/pre-20261224-portal2/rollback.sh` (back to the first portal release); `backups/pre-20261224-portal/rollback.sh` (back to before the portal) |
-| Front end | `frontend/releases/20261224-portal5` | same scripts; `backups/pre-fe-20261224-portal/rollback.sh` for before the portal |
+| Backend | image `devanshedutech-backend:20261224-portal6`, `BACKEND_TAG` in `.env` | `backups/pre-20261224-portal6/rollback.sh` (one release back); `backups/pre-20261224-portal4/rollback.sh` (two back); `backups/pre-20261224-portal3/rollback.sh` (two back); `backups/pre-20261224-portal2/rollback.sh` (back to the first portal release); `backups/pre-20261224-portal/rollback.sh` (back to before the portal) |
+| Front end | `frontend/releases/20261224-portal6` | same scripts; `backups/pre-fe-20261224-portal/rollback.sh` for before the portal |
 | Runner | `runner/` (compose project `devansh-runner`, with `docker-compose.server.yml`) | `docker compose -f docker-compose.yml -f docker-compose.server.yml down` there |
-| Database | 20 `portal_*` tables added; dumps from before each release in `backups/pre-20261224-portal*/database.dump` | `deploy/portal-drop.sql` |
+| Database | 22 `portal_*` tables added (files handed in live in the `media` volume under `portal-work/`, not in the database dump); dumps from before each release in `backups/pre-20261224-portal*/database.dump` | `deploy/portal-drop.sql` |
 
 Content on live, added at start-up by `PORTAL_INSTALL_PACKS` (through the ordinary test builder):
 - **Sample tests** in Full Stack Python Development (course `3`): practice, quiz, coding and SQL lab.
@@ -184,6 +184,10 @@ tracker were asked for in the same message and put off by the owner ("we will ad
 - [x] Datasets form: every field numbered, with what to put in it and an example
 - [x] `WorkTest` (5 tests); full suite 595 passing with the runner; browser walkthrough of the
       whole path as teacher and student, and of Edit student
+
+Live since 2026-12-24 (release portal6); checked there as the test student: "My work" answers
+200, the staff work list and Edit student are refused to a student (403), practice and the
+dashboard still answer, the media folder is writable, 0 errors in the log after start.
 
 ## Routes
 
