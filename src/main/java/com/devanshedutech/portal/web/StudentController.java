@@ -219,6 +219,47 @@ public class StudentController {
         return labs.runSql(student, id, lease, questionId, body.sql(), Boolean.TRUE.equals(body.reset()));
     }
 
+    public record CellRequest(String code) {}
+
+    @GetMapping("/attempts/{id}/questions/{questionId}/dataset")
+    public Map<String, Object> dataset(@PathVariable String id, @PathVariable String questionId, Authentication auth) {
+        return labs.dataset(access.requireStudent(auth), id, questionId);
+    }
+
+    @GetMapping("/attempts/{id}/questions/{questionId}/dataset/rows")
+    public com.devanshedutech.portal.service.Datasets.Page datasetRows(
+            @PathVariable String id, @PathVariable String questionId, @RequestParam(defaultValue = "train") String part,
+            @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "25") int size,
+            @RequestParam(required = false) String sort, @RequestParam(defaultValue = "false") boolean desc,
+            @RequestParam(required = false) String q, @RequestParam(required = false) String filterColumn,
+            @RequestParam(required = false) String filterValue, Authentication auth) {
+        return labs.datasetRows(access.requireStudent(auth), id, questionId, part, page, size, sort, desc, q, filterColumn, filterValue);
+    }
+
+    @PostMapping("/attempts/{id}/questions/{questionId}/ds/open")
+    public Map<String, Object> dsOpen(@PathVariable String id, @PathVariable String questionId,
+                                      @RequestHeader(value = LEASE, required = false) String lease, Authentication auth) {
+        User student = access.requireStudent(auth);
+        limit("ds-open", student, 6);
+        return labs.dsOpen(student, id, lease, questionId);
+    }
+
+    @PostMapping("/attempts/{id}/questions/{questionId}/ds/exec")
+    public Map<String, Object> dsExec(@PathVariable String id, @PathVariable String questionId,
+                                      @RequestHeader(value = LEASE, required = false) String lease,
+                                      @RequestBody CellRequest body, Authentication auth) {
+        User student = access.requireStudent(auth);
+        limit("ds-exec", student, 60);
+        return labs.dsExec(student, id, lease, questionId, body.code());
+    }
+
+    @PostMapping("/attempts/{id}/questions/{questionId}/ds/interrupt")
+    public Map<String, Object> dsInterrupt(@PathVariable String id, @PathVariable String questionId,
+                                           @RequestHeader(value = LEASE, required = false) String lease, Authentication auth) {
+        labs.dsInterrupt(access.requireStudent(auth), id, lease, questionId);
+        return Map.of("ok", true);
+    }
+
     @GetMapping("/attempts/{id}/result")
     public Map<String, Object> result(@PathVariable String id, Authentication auth) {
         return views.result(access.requireStudent(auth), id);

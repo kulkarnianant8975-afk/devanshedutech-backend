@@ -4,6 +4,7 @@ import com.devanshedutech.model.User;
 import com.devanshedutech.portal.model.Assessment;
 import com.devanshedutech.portal.model.Attempt;
 import com.devanshedutech.portal.model.AttemptAnswer;
+import com.devanshedutech.portal.model.Dataset;
 import com.devanshedutech.portal.model.Paper;
 import com.devanshedutech.portal.repo.AssessmentRepository;
 import com.devanshedutech.portal.repo.AttemptAnswerRepository;
@@ -41,6 +42,8 @@ public class LabService {
     private final Runner runner;
     private final PortalAccess access;
     private final Semaphore places;
+    @org.springframework.beans.factory.annotation.Autowired private Datasets datasets;
+    @org.springframework.beans.factory.annotation.Autowired private DataScience dataScience;
 
     public LabService(AttemptService attemptService, AttemptAnswerRepository answers, AssessmentRepository tests,
                       LabGrading grading, Runner runner, PortalAccess access,
@@ -215,10 +218,74 @@ public class LabService {
                                     "reason", error ? m.get("reason") : null);
                         }).toList());
             }
+        } else if ("DS".equals(f.get("kind"))) {
+            // Whether the notebook ran and the predictions were usable. The hidden score waits for release.
+            out.put("metric", f.get("metric"));
+            out.put("problems", f.get("problems"));
+            out.put("rows", f.get("rows"));
         } else {
             out.putAll(f);
         }
         return out;
+    }
+
+    // ------------------------------------------------------------------ data science
+
+    private Dataset datasetOf(Paper.FrozenQuestion q) {
+        if (q.body().ds() == null) throw new PortalProblem(HttpStatus.CONFLICT, "NO_DATA", "This question has no dataset. Tell your instructor.");
+        return datasets.require(q.body().ds().datasetId());
+    }
+
+    /** What the data tabs show: description, dictionary and summary. Never the held-back answers. */
+    public Map<String, Object> dataset(User student, String attemptId, String questionId) {
+        Attempt a = attemptService.requireOwn(student, attemptId);
+        Paper.FrozenQuestion q = question(a, questionId, "DATA_SCIENCE");
+        Dataset d = datasetOf(q);
+        Paper.DsSpec spec = q.body().ds();
+        return obj("name", d.getName(), "version", d.getVersion(), "description", d.getDescription(), "task", d.getTask(),
+                "target", d.getTargetColumn(), "idColumn", d.getIdColumn(),
+                "dictionary", Json.read(d.getDictionary(), List.class), "stats", Json.read(d.getStats(), Map.class),
+                "testRows", datasets.labelsOf(d).size(), "metric", spec.metric(),
+                "higherIsBetter", spec.metric() == null ? null : Metrics.higherIsBetter(spec.metric()),
+                "guided", !Boolean.FALSE.equals(spec.guided()));
+    }
+
+    public Datasets.Page datasetRows(User student, String attemptId, String questionId, String part, int page, int size,
+                                     String sort, boolean descending, String search, String filterColumn, String filterValue) {
+        Attempt a = attemptService.requireOwn(student, attemptId);
+        Paper.FrozenQuestion q = question(a, questionId, "DATA_SCIENCE");
+        return datasets.rows(datasetOf(q), part, page, size, sort, descending, search, filterColumn, filterValue);
+    }
+
+    /** Starts, or restarts, the student's Python environment for this question with the data loaded. */
+    public Map<String, Object> dsOpen(User student, String attemptId, String lease, String questionId) {
+        Attempt a = attemptService.requireWritable(student, attemptId, lease);
+        Paper.FrozenQuestion q = question(a, questionId, "DATA_SCIENCE");
+        Dataset d = datasetOf(q);
+        Runner.DsReply r = withPlace(() -> runner.dsOpen(envId(attemptId, questionId), dataScience.files(d), DataScience.PRELOAD));
+        return obj("ok", r.ok(), "error", r.error());
+    }
+
+    public Map<String, Object> dsExec(User student, String attemptId, String lease, String questionId, String code) {
+        Attempt a = attemptService.requireWritable(student, attemptId, lease);
+        question(a, questionId, "DATA_SCIENCE");
+        if (code == null || code.length() > 20_000) throw new PortalProblem(HttpStatus.BAD_REQUEST, "TOO_LONG", "A cell can hold up to 20,000 characters.");
+        try {
+            Runner.DsReply r = runner.dsExec(envId(attemptId, questionId), code, 45);
+            return obj("ok", r.ok(), "error", r.error(), "gone", Boolean.TRUE.equals(r.gone()), "outputs", r.outputs() == null ? List.of() : r.outputs());
+        } catch (Runner.Unavailable e) {
+            throw new PortalProblem(HttpStatus.SERVICE_UNAVAILABLE, "RUNNER_DOWN",
+                    "Running code is not available at the moment. Your notebook is saved and will be graded.");
+        }
+    }
+
+    public void dsInterrupt(User student, String attemptId, String lease, String questionId) {
+        attemptService.requireWritable(student, attemptId, lease);
+        try {
+            runner.dsInterrupt(envId(attemptId, questionId));
+        } catch (Runner.Unavailable ignored) {
+            // Nothing to interrupt if the runner is away.
+        }
     }
 
     // ------------------------------------------------------------------ sql

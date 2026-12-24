@@ -8,6 +8,7 @@ import com.devanshedutech.model.User;
 import com.devanshedutech.model.crm.Stage;
 import com.devanshedutech.portal.model.Assessment;
 import com.devanshedutech.portal.model.Attempt;
+import com.devanshedutech.portal.model.Dataset;
 import com.devanshedutech.portal.model.Exemption;
 import com.devanshedutech.portal.model.Paper;
 import com.devanshedutech.portal.model.Question;
@@ -290,6 +291,8 @@ public class PortalDemoSeeder implements ApplicationRunner {
                                 false, false, 2, null), null), 8.0), by);
         builder.verify(totals.getId());
 
+        seedDataScience(course, by, now, health);
+
         TestSeries labs = builder.saveSeries(null, new TestBuilder.SeriesInput(course.getId(), null,
                 "Coding and SQL labs", "Write and run real code and queries.", "Labs", null, "MEDIUM", "DRAFT"), by);
         for (String[] spec : new String[][]{{"Lab practice: sum and totals", "PRACTICE"}, {"Lab test 1", "STANDARD"}}) {
@@ -304,6 +307,62 @@ public class PortalDemoSeeder implements ApplicationRunner {
             } catch (RuntimeException e) {
                 log.warn("Portal demo: {} was left as a draft: {}", spec[0], e.getMessage());
             }
+        }
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired private Datasets datasets;
+
+    /**
+     * The data science example: a browsable training sheet, a starter notebook with a baseline
+     * model, private labels, and a score that comes out the same every time.
+     */
+    private void seedDataScience(Course course, String by, Instant now, Runner.Health health) {
+        if (!health.ds()) {
+            log.warn("Portal demo: no data science image, so that example was not written.");
+            return;
+        }
+        // Synthetic and deterministic: passing depends mostly on hours studied, a little on attendance, with a few exceptions.
+        StringBuilder csv = new StringBuilder("student,hours_per_day,attendance_pct,previous_score,city,passed\n");
+        java.util.Random r = new java.util.Random(7);
+        String[] cities = {"Parbhani", "Nanded", "Latur", "Hingoli"};
+        for (int i = 1; i <= 200; i++) {
+            double hours = Math.round(r.nextDouble() * 80) / 10.0;
+            int attendance = 45 + r.nextInt(55);
+            int previous = 30 + r.nextInt(65);
+            double signal = hours * 1.1 + attendance * 0.05 + previous * 0.03 + r.nextGaussian() * 1.2;
+            csv.append("S").append(String.format("%03d", i)).append(',').append(hours).append(',')
+                    .append(i % 23 == 0 ? "" : String.valueOf(attendance)).append(',').append(previous).append(',')
+                    .append(cities[r.nextInt(cities.length)]).append(',').append(signal > 9.2 ? 1 : 0).append('\n');
+        }
+        Dataset d = datasets.create(new Datasets.Input(course.getId(), "Demo: exam results", "200 made-up students. Predict who passes the final exam.",
+                "classification", "passed", "student", List.of(
+                new Datasets.Field("student", "Row id. Use it in your predictions.", null),
+                new Datasets.Field("hours_per_day", "Hours of study on a normal day", "hours"),
+                new Datasets.Field("attendance_pct", "Classes attended. A few are missing.", "%"),
+                new Datasets.Field("previous_score", "Score in the previous exam", "out of 100"),
+                new Datasets.Field("city", "Home city", null),
+                new Datasets.Field("passed", "1 if the student passed, 0 if not. This is what you predict.", null)),
+                csv.toString(), 0.25, 42), by);
+        Question q = builder.saveQuestion(null, new TestBuilder.QuestionInput(course.getId(), "DATA_SCIENCE", "Predict who passes", "Machine learning",
+                "Classification", "sklearn", "MEDIUM", "ACTIVE",
+                new Paper.Body("Build a model that predicts whether a student passes. The training data is in df, and the students to predict are in test. "
+                        + "Finish with a table called predictions that has two columns: student and passed.", null, null, null, null, null, null, null,
+                        new Paper.DsSpec(d.getId(), "passed", "student", "classification", "accuracy", true, true, List.of(
+                                "# The training data is already loaded as df, and the rows to predict as test.\ndf.head()",
+                                "# A baseline to beat: predict that nobody passes.\npredictions = pd.DataFrame({'student': test['student'], 'passed': 0})\n(df['passed'] == 0).mean()"), 10)),
+                new Paper.Key(null, null, null, null, null, "hours_per_day carries most of the signal. Fill the missing attendance values before training.",
+                        null, null, null, null, new Paper.DsKey(0.6, 0.9, true)), 20.0), by);
+        builder.verify(q.getId());
+        TestSeries series = builder.saveSeries(null, new TestBuilder.SeriesInput(course.getId(), null,
+                "Data science projects", "Explore a dataset, train a model, submit predictions.", "Machine learning", null, "MEDIUM", "DRAFT"), by);
+        Paper.Config config = new Paper.Config("Classification with scikit-learn.", "This page only.", null, 40.0, "FIRST", false, false, 3, false, true, true,
+                List.of(new Paper.Section("s1", "Project", null, true, List.of(new Paper.Item(q.getId(), 20.0, 0.0, null)))));
+        Assessment t = builder.saveTest(null, new TestBuilder.TestInput(series.getId(), "Project practice: who passes?", "DATA_SCIENCE_PROJECT", "PRACTICE",
+                null, null, 3600, 20, null, 1.0, false, true, config), by);
+        try {
+            builder.publish(t.getId());
+        } catch (RuntimeException e) {
+            log.warn("Portal demo: the data science practice was left as a draft: {}", e.getMessage());
         }
     }
 

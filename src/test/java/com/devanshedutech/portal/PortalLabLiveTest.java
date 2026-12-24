@@ -350,6 +350,100 @@ class PortalLabLiveTest {
         assertTrue(wrong.getAutoFeedback().contains("Expected 4 rows, got 2"), wrong.getAutoFeedback());
     }
 
+    @Autowired com.devanshedutech.portal.service.Datasets datasets;
+
+    static String examCsv() {
+        StringBuilder csv = new StringBuilder("student,hours,attendance,passed\n");
+        for (int i = 1; i <= 80; i++) {
+            int hours = (i * 7) % 10;
+            csv.append("S").append(i).append(',').append(hours).append(',').append(55 + (i * 3) % 40).append(',').append(hours >= 5 ? 1 : 0).append('\n');
+        }
+        return csv.toString();
+    }
+
+    static final String BASELINE = "predictions = pd.DataFrame({'student': test['student'], 'passed': 0})";
+    static final String MODEL = """
+            from sklearn.linear_model import LogisticRegression
+            model = LogisticRegression(random_state=42).fit(df[['hours', 'attendance']], df['passed'])
+            predictions = pd.DataFrame({'student': test['student'], 'passed': model.predict(test[['hours', 'attendance']])})
+            """;
+
+    @Test
+    @DisplayName("data science: the notebook is re-run from clean, and its predictions are scored against answers it never saw")
+    void dataScience() {
+        var d = datasets.create(new com.devanshedutech.portal.service.Datasets.Input(course.getId(), "Exam results", "Who passes?",
+                "classification", "passed", "student", List.of(), examCsv(), 0.25, 42), staffId);
+        Question q = builder.saveQuestion(null, new TestBuilder.QuestionInput(course.getId(), "DATA_SCIENCE", "Predict passes", "ML", "Classification", null, "MEDIUM", "ACTIVE",
+                new Paper.Body("Train a model that predicts whether a student passes.", null, null, null, null, null, null, null,
+                        new Paper.DsSpec(d.getId(), "passed", "student", "classification", "accuracy", true, true, List.of("df.head()", BASELINE), 5)),
+                new Paper.Key(null, null, null, null, null, "Hours studied decides it.", null, null, null, null, new Paper.DsKey(0.5, 0.95, true)), 10.0), staffId);
+        q = builder.verify(q.getId());
+        assertEquals(q.getVersion(), q.getVerifiedVersion(), q.getVerifyNote());
+        Assessment t = test("STANDARD", q);
+        String qid = q.getId();
+
+        User asha = student("Asha"), bala = student("Bala"), chitra = student("Chitra"), dev = student("Dev");
+        Attempt a = attemptService.start(asha, t.getId(), false).attempt();
+
+        // The paper and the data tabs carry the training data's description and none of the answers.
+        Map<String, Object> meta = labs.dataset(asha, a.getId(), qid);
+        assertEquals(20, meta.get("testRows"));
+        assertEquals("accuracy", meta.get("metric"));
+        String everything = Json.write(views.paper(a)) + Json.write(meta)
+                + Json.write(labs.datasetRows(asha, a.getId(), qid, "test", 0, 100, null, false, null, null, null));
+        assertFalse(everything.contains("\"labels\""));
+        assertFalse(Json.write(labs.datasetRows(asha, a.getId(), qid, "test", 0, 100, null, false, null, null, null)).contains("passed"),
+                "the test rows are shown without the target column");
+
+        // The studio: df is loaded, a cell shows a table, state carries over.
+        assertEquals(true, labs.dsOpen(asha, a.getId(), a.getLeaseId(), qid).get("ok"));
+        Map<String, Object> shape = labs.dsExec(asha, a.getId(), a.getLeaseId(), qid, "print(df.shape, test.shape)\ndf.head(2)");
+        String shown = Json.write(shape.get("outputs"));
+        assertTrue(shown.contains("(60, 4) (20, 3)"), shown);
+        assertTrue(shown.contains("\"table\""));
+
+        java.util.function.BiConsumer<User, List<String>> sit = (student, cells) -> {
+            Attempt x = student == asha ? a : attemptService.start(student, t.getId(), false).attempt();
+            attemptService.save(student, x.getId(), x.getLeaseId(), List.of(new AttemptService.SaveItem(qid, 1,
+                    new Paper.Response(null, null, null, null, null, cells), false, true)));
+            attemptService.submit(student, x.getId(), x.getLeaseId());
+        };
+        sit.accept(asha, List.of("df.describe()", MODEL));
+        sit.accept(bala, List.of(BASELINE));
+        sit.accept(chitra, List.of("x = undefined_name + 1", MODEL));
+        sit.accept(dev, List.of("model = 'trained in my head'"));
+
+        java.util.function.Function<User, AttemptAnswer> answer = student -> {
+            Attempt x = attempts.findByTestIdAndUserIdOrderByAttemptNumberAsc(t.getId(), student.getId()).get(0);
+            graded(x.getId());
+            return answers.findByAttemptIdAndQuestionId(x.getId(), qid).orElseThrow();
+        };
+        AttemptAnswer model = answer.apply(asha);
+        assertEquals(10.0, model.getAwarded(), model.getAutoFeedback());
+        assertTrue(model.getAutoFeedback().contains("\"score\":1.0"));
+
+        AttemptAnswer baseline = answer.apply(bala);
+        assertTrue(baseline.getAwarded() < 3.0, "predicting 0 for everyone scores near the no-marks line: " + baseline.getAutoFeedback());
+
+        AttemptAnswer broken = answer.apply(chitra);
+        assertEquals(0.0, broken.getAwarded());
+        assertTrue(broken.getAutoFeedback().contains("Cell 1 failed when the notebook was run from the start"), broken.getAutoFeedback());
+        assertTrue(broken.getAutoFeedback().contains("undefined_name"));
+
+        AttemptAnswer none = answer.apply(dev);
+        assertEquals(0.0, none.getAwarded());
+        assertTrue(none.getAutoFeedback().contains("predictions"), none.getAutoFeedback());
+
+        // Reproducible: grading the same notebook again gives the same score.
+        var again = new com.devanshedutech.portal.service.LabGrading.Graded[1];
+        Attempt ashas = attempts.findById(a.getId()).orElseThrow();
+        var frozen = attemptService.frozenOf(ashas).allQuestions().get(0);
+        again[0] = gradingBean.grade(frozen, attemptService.keysOf(ashas).get(qid), AttemptService.counted(model));
+        assertEquals(model.getAwarded(), again[0].awarded());
+    }
+
+    @Autowired com.devanshedutech.portal.service.LabGrading gradingBean;
+
     @Test
     @DisplayName("a runner outage delays grading and then asks a person; it never becomes a zero")
     void outage() {

@@ -431,6 +431,42 @@ public class StaffController {
                 "key", Json.read(v.getAnswerKey(), Paper.Key.class))).toList();
     }
 
+    // ------------------------------------------------------------------ datasets
+
+    @org.springframework.beans.factory.annotation.Autowired private com.devanshedutech.portal.service.Datasets datasets;
+    @org.springframework.beans.factory.annotation.Autowired private com.devanshedutech.portal.repo.DatasetRepository datasetRepo;
+
+    private Map<String, Object> datasetView(com.devanshedutech.portal.model.Dataset d) {
+        return obj("id", d.getId(), "courseId", d.getCourseId(), "name", d.getName(), "version", d.getVersion(),
+                "description", d.getDescription(), "task", d.getTask(), "target", d.getTargetColumn(), "idColumn", d.getIdColumn(),
+                "dictionary", Json.read(d.getDictionary(), List.class), "stats", Json.read(d.getStats(), Map.class),
+                "testRows", datasets.labelsOf(d).size(), "createdAt", d.getCreatedAt());
+    }
+
+    @GetMapping("/datasets")
+    public List<Map<String, Object>> datasets(@RequestParam String courseId, Authentication auth) {
+        access.requireCourse(auth, Permission.ASSESSMENT_VIEW, courseId);
+        return datasetRepo.findByCourseIdOrderByNameAscVersionDesc(courseId).stream().map(this::datasetView).toList();
+    }
+
+    /** Uploads a table and splits it, with a fixed seed, into what students see and the answers they do not. */
+    @PostMapping("/datasets")
+    public Map<String, Object> createDataset(@RequestBody com.devanshedutech.portal.service.Datasets.Input body, Authentication auth,
+                                             HttpServletRequest request) {
+        User actor = access.requireCourse(auth, Permission.ASSESSMENT_MANAGE, body.courseId() == null ? "" : body.courseId());
+        var d = datasets.create(body, actor.getId());
+        log(actor, "DATASET_CREATED", "DATASET", d.getId(), d.getName() + " v" + d.getVersion(), request);
+        return datasetView(d);
+    }
+
+    @GetMapping("/datasets/{id}/rows")
+    public com.devanshedutech.portal.service.Datasets.Page datasetRows(@PathVariable String id, @RequestParam(defaultValue = "train") String part,
+                                                                      @RequestParam(defaultValue = "0") int page, Authentication auth) {
+        var d = datasets.require(id);
+        access.requireCourse(auth, Permission.ASSESSMENT_VIEW, d.getCourseId());
+        return datasets.rows(d, part, page, 25, null, false, null, null, null);
+    }
+
     // ------------------------------------------------------------------ series and tests
 
     private Map<String, Object> seriesView(TestSeries s) {
