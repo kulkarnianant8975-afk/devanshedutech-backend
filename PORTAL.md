@@ -9,8 +9,8 @@ www.devanshedutech.com with `PORTAL_ENABLED=true` and the front end built with
 
 | Piece | On the server (`/srv/devanshedutech`) | Undo |
 |---|---|---|
-| Backend | image `devanshedutech-backend:20261224-portal6`, `BACKEND_TAG` in `.env` | `backups/pre-20261224-portal6/rollback.sh` (one release back); `backups/pre-20261224-portal4/rollback.sh` (two back); `backups/pre-20261224-portal3/rollback.sh` (two back); `backups/pre-20261224-portal2/rollback.sh` (back to the first portal release); `backups/pre-20261224-portal/rollback.sh` (back to before the portal) |
-| Front end | `frontend/releases/20261224-portal6` | same scripts; `backups/pre-fe-20261224-portal/rollback.sh` for before the portal |
+| Backend | image `devanshedutech-backend:20261224-portal7`, `BACKEND_TAG` in `.env` | `backups/pre-20261224-portal7/rollback.sh` (one release back); `backups/pre-20261224-portal4/rollback.sh` (two back); `backups/pre-20261224-portal3/rollback.sh` (two back); `backups/pre-20261224-portal2/rollback.sh` (back to the first portal release); `backups/pre-20261224-portal/rollback.sh` (back to before the portal) |
+| Front end | `frontend/releases/20261224-portal7` | same scripts; `backups/pre-fe-20261224-portal/rollback.sh` for before the portal |
 | Runner | `runner/` (compose project `devansh-runner`, with `docker-compose.server.yml`) | `docker compose -f docker-compose.yml -f docker-compose.server.yml down` there |
 | Database | 22 `portal_*` tables added (files handed in live in the `media` volume under `portal-work/`, not in the database dump); dumps from before each release in `backups/pre-20261224-portal*/database.dump` | `deploy/portal-drop.sql` |
 
@@ -209,6 +209,11 @@ confused, what about the instructor. It will be very easy to understand."
       browser walkthrough as teacher (2 s from button to published) and student (starter 0 of
       20, guided builder 20 of 20)
 - [ ] The same one-step idea for ordinary tests (question bank + test) is not built
+
+Live since 2026-12-24 (release portal7): site, portal and admin answer, 0 errors after start, the
+live runner reports the data science studio up. The button itself was not pressed on live by
+me (it writes a test into a real course); the owner's dataset `student-placement` is waiting in
+AI & Machine Learning.
 
 ## Routes
 
