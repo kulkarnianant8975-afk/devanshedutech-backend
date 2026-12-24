@@ -25,7 +25,8 @@ services:
       # Bound to this machine only. On the server the website reaches it over the Docker network.
       - "127.0.0.1:${RUNNER_PORT:-8090}:8090"
     networks: [runner, sandbox]
-    depends_on: [sandbox-pg]
+    depends_on:
+      sandbox-pg: { condition: service_healthy }
     mem_limit: 512m
     pids_limit: 400
     oom_score_adj: 600
@@ -40,6 +41,12 @@ services:
               "-c", "synchronous_commit=off", "-c", "full_page_writes=off", "-c", "max_locks_per_transaction=128"]
     # Lab data is disposable by design, so it lives in memory and is gone on restart.
     tmpfs: ["/var/lib/postgresql/data:size=512m"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 5s
     networks: [sandbox]
     mem_limit: 768m
     cpus: 1.0

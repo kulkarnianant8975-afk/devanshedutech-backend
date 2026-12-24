@@ -794,7 +794,16 @@ def probe():
 if __name__ == "__main__":
     if len(TOKEN) < 24:
         raise SystemExit("RUNNER_TOKEN must be set to a long random value.")
-    clean_orphans()
+    # The lab database may still be starting (after a reboot both come up together). Wait for
+    # it rather than fall over; if it never comes, code and notebooks still work without it.
+    for attempt in range(30):
+        try:
+            clean_orphans()
+            break
+        except Exception as e:  # noqa: BLE001
+            if attempt == 29:
+                log("starting without a clean lab database:", str(e).splitlines()[0][:160])
+            time.sleep(2)
     probe()
     log("ready:", json.dumps(AVAILABLE))
     threading.Thread(target=sweep_envs, daemon=True).start()

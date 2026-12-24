@@ -1,8 +1,23 @@
 # Student assessment portal — implementation checklist
 
 Branch `feature/student-portal` in both repos (backend here, front end in
-`../devanshedutech-frontend`). Nothing here is deployed. The feature is off unless
-`PORTAL_ENABLED=true` (server) and `VITE_PORTAL_ENABLED=true` (front-end build).
+`../devanshedutech-frontend`), pushed to GitHub. **Live since 2026-12-24** on
+www.devanshedutech.com with `PORTAL_ENABLED=true` and the front end built with
+`VITE_PORTAL_ENABLED=true`.
+
+## What is live (2026-12-24)
+
+| Piece | On the server (`/srv/devanshedutech`) | Undo |
+|---|---|---|
+| Backend | image `devanshedutech-backend:20261224-portal`, `BACKEND_TAG` in `.env` | `backups/pre-20261224-portal/rollback.sh` |
+| Front end | `frontend/releases/20261224-portal` | `backups/pre-fe-20261224-portal/rollback.sh` |
+| Runner | `runner/` (compose project `devansh-runner`, with `docker-compose.server.yml`) | `docker compose -f docker-compose.yml -f docker-compose.server.yml down` there |
+| Database | 18 empty `portal_*` tables added; dump from before in `backups/pre-20261224-portal/database.dump` | `deploy/portal-drop.sql` |
+
+Runner settings on the server: 2 code sandboxes at once, 3 notebooks open at once at 512 MB
+each, default `runc` runtime. Its self-test passed there (49 checks). The portal started with
+no students, questions or tests: logins are created by staff from enrolled leads.
+Not yet done on live: a real student signing in and sitting a test end to end.
 
 ## What the audit found (2026-12-24)
 
@@ -146,7 +161,7 @@ managed device or a lockdown browser, which is a separate integration.
 - `PORTAL_DEMO_LOAD_STUDENTS` — development only: synthetic students for the load test
 - Runner's own, for a shared server: `RUNNER_DS_SESSIONS` (notebooks open at once), `RUNNER_DS_MEMORY_MB`
 
-## Deploying (nothing is deployed yet; needs the owner's approval)
+## Deploying (the steps that were followed on 2026-12-24)
 
 1. Back up the live database.
 2. Merge both `feature/student-portal` branches; deploy the backend with `PORTAL_ENABLED=false`.
@@ -168,8 +183,8 @@ tables can stay, or be dropped with `deploy/portal-drop.sql`.
 
 ## What is left, and what was not tested
 
-- Nothing has run on the production VPS. The load figures are from a development laptop; the
-  VPS has 2 CPUs and needs its own run of the load test in a quiet hour before a big exam.
+- No load test has run on the production VPS. The load figures are from a development laptop;
+  the VPS has 2 CPUs and needs its own run in a quiet hour before a big exam.
 - WhatsApp notices use ordinary messages, which WhatsApp only delivers inside a 24-hour
   conversation window. Reaching every student needs approved message templates. Until then
   the notices inside the portal are the reliable channel, so the WhatsApp copy stays off.
