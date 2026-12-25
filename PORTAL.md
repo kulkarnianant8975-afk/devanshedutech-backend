@@ -9,8 +9,8 @@ www.devanshedutech.com with `PORTAL_ENABLED=true` and the front end built with
 
 | Piece | On the server (`/srv/devanshedutech`) | Undo |
 |---|---|---|
-| Backend | image `devanshedutech-backend:20261224-portal7`, `BACKEND_TAG` in `.env` | `backups/pre-20261224-portal7/rollback.sh` (one release back); `backups/pre-20261224-portal4/rollback.sh` (two back); `backups/pre-20261224-portal3/rollback.sh` (two back); `backups/pre-20261224-portal2/rollback.sh` (back to the first portal release); `backups/pre-20261224-portal/rollback.sh` (back to before the portal) |
-| Front end | `frontend/releases/20261224-portal7` | same scripts; `backups/pre-fe-20261224-portal/rollback.sh` for before the portal |
+| Backend | image `devanshedutech-backend:20261225-portal8`, `BACKEND_TAG` in `.env` | `backups/pre-20261225-portal8/rollback.sh` (one release back); `backups/pre-20261224-portal4/rollback.sh` (two back); `backups/pre-20261224-portal3/rollback.sh` (two back); `backups/pre-20261224-portal2/rollback.sh` (back to the first portal release); `backups/pre-20261224-portal/rollback.sh` (back to before the portal) |
+| Front end | `frontend/releases/20261225-portal8` | same scripts; `backups/pre-fe-20261224-portal/rollback.sh` for before the portal |
 | Runner | `runner/` (compose project `devansh-runner`, with `docker-compose.server.yml`) | `docker compose -f docker-compose.yml -f docker-compose.server.yml down` there |
 | Database | 22 `portal_*` tables added (files handed in live in the `media` volume under `portal-work/`, not in the database dump); dumps from before each release in `backups/pre-20261224-portal*/database.dump` | `deploy/portal-drop.sql` |
 
@@ -243,6 +243,10 @@ student is very difficult, look at that SQL also."
       walkthrough with all four kinds, an uploaded CSV table, and an accidental reload
 - [ ] Not built: typing many choose-the-answer questions at once from pasted text (the Excel
       import in the Question bank tab still does that); the Question bank's own form is unchanged
+
+Live since 2026-12-25 (release portal8): site, portal and admin answer, 0 errors after start; a
+student is refused all three teacher tools (403); the live runner reports SQL and five
+languages. No test was made on live by me: the first real one will be the owner's.
 
 ## Routes
 
