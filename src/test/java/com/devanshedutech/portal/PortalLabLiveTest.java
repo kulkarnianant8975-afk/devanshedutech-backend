@@ -631,6 +631,79 @@ class PortalLabLiveTest {
         assertTrue(questions.findByCourseIdOrderByUpdatedAtDesc(course.getId()).isEmpty(), "no question was made");
     }
 
+    // ------------------------------------------------------------------ the one-screen test maker, with the runner
+
+    @Autowired com.devanshedutech.portal.service.QuickTest quick;
+
+    @Test
+    @DisplayName("quick test: the teacher's program gives the expected answers, the query is tried, and both questions are checked before students see them")
+    void quickTestWithLabs() {
+        String program = "n = int(input())\nprint(n * n)\n";
+        var tried = quick.tryCode("python", program, List.of("3", "12", "x"));
+        assertEquals("9", tried.get(0).output());
+        assertEquals("144", tried.get(1).output());
+        assertFalse(tried.get(2).ok(), "an input the program cannot read is reported, not passed off as an answer");
+        assertNotNull(tried.get(2).problem());
+
+        var college = quick.tableSets().get(0);
+        assertTrue(college.tables().stream().anyMatch(t -> "students".equals(t.name())), "the tables are described for the teacher");
+        var rows = quick.trySql(college.fixtures(), "select city, count(*) as students from students where city is not null group by city order by city");
+        assertTrue(rows.ok());
+        assertEquals(List.of("city", "students"), rows.columns());
+        assertEquals(List.of("Hingoli", "2"), rows.rows().get(0));
+        var wrong = quick.trySql(college.fixtures(), "select * from nowhere");
+        assertFalse(wrong.ok());
+        assertTrue(wrong.problem().contains("nowhere"), wrong.problem());
+
+        var own = quick.fromCsv(List.of(new com.devanshedutech.portal.service.QuickTest.CsvTable("Fruit Prices.csv",
+                "Fruit Name,price per kg,In Season,first seen\nMango,120.5,yes,2026-04-01\nApple,180,no,2026-01-15\nBanana,40,yes,\n")));
+        var fruit = own.tables().get(0);
+        assertEquals("fruit_prices", fruit.name());
+        assertEquals(List.of("fruit_name", "price_per_kg", "in_season", "first_seen"), fruit.columns().stream().map(Paper.Column::name).toList());
+        assertEquals(List.of("120.5"), quick.trySql(own.fixtures(), "select price_per_kg from fruit_prices where fruit_name = 'Mango'").rows().get(0));
+        assertEquals(List.of("1"), quick.trySql(own.fixtures(), "select count(*) from fruit_prices where first_seen is null").rows().get(0));
+
+        java.util.function.Function<String, com.devanshedutech.portal.service.QuickTest.Item> coding = expected -> new com.devanshedutech.portal.service.QuickTest.Item(null,
+                new com.devanshedutech.portal.service.QuickTest.NewQuestion("CODING", "Square a number",
+                        new Paper.Body("Read a number and print its square.", null, null, null, null, null,
+                                new Paper.CodeSpec(List.of("python"), Map.of(), List.of(), "", 2000, 256), null, null),
+                        new Paper.Key(null, null, null, null, null, null, null, null,
+                                new Paper.CodeKey(List.of(new Paper.TestCase("1", "3", "9", 1.0, true, ""), new Paper.TestCase("2", "12", expected, 1.0, false, "")),
+                                        "EXACT", 0.0, Map.of("python", program), 20), null, null)), 10.0);
+        var sqlItem = new com.devanshedutech.portal.service.QuickTest.Item(null,
+                new com.devanshedutech.portal.service.QuickTest.NewQuestion("SQL", null,
+                        new Paper.Body("Show each city and how many students live there, in a column called students.", null, null, null, null, null,
+                                null, new Paper.SqlSpec("read", null), null),
+                        new Paper.Key(null, null, null, null, null, null, null, null, null,
+                                new Paper.SqlKey(college.fixtures(), "select city, count(*) as students from students group by city", false, false, 2, ""), null)), 5.0);
+
+        // A wrong expected answer is caught here, and nothing is saved.
+        var refused = assertThrows(org.springframework.web.server.ResponseStatusException.class, () -> quick.make(
+                new com.devanshedutech.portal.service.QuickTest.Input(course.getId(), null, null, "Lab quiz", "PRACTICE", 30, null, null, true,
+                        List.of(sqlItem, coding.apply("145"))), staffId));
+        assertTrue(refused.getReason().startsWith("Question 2: "), refused.getReason());
+        assertTrue(questions.findByCourseIdOrderByUpdatedAtDesc(course.getId()).isEmpty());
+
+        var made = quick.make(new com.devanshedutech.portal.service.QuickTest.Input(course.getId(), null, null, "Lab quiz", "PRACTICE", 30, null, null, true,
+                List.of(sqlItem, coding.apply("144"))), staffId);
+        assertEquals("PUBLISHED", made.status());
+        assertEquals(15.0, made.marks());
+
+        // A student answers both and gets everything; the examples shown are the sample tests.
+        User asha = student("Asha");
+        Attempt a = attemptService.start(asha, made.testId(), false).attempt();
+        var qs = attemptService.frozenOf(a).allQuestions();
+        var codeQ = qs.stream().filter(q -> "CODING".equals(q.type())).findFirst().orElseThrow();
+        var sqlQ = qs.stream().filter(q -> "SQL".equals(q.type())).findFirst().orElseThrow();
+        assertEquals(1, codeQ.body().code().samples().size());
+        assertEquals("9", codeQ.body().code().samples().get(0).output());
+        attemptService.save(asha, a.getId(), a.getLeaseId(), List.of(
+                code(questions.findById(codeQ.id()).orElseThrow(), 1, "n = int(input())\nprint(n ** 2)\n"),
+                sql(questions.findById(sqlQ.id()).orElseThrow(), 1, "select city, count(roll_no) as students from students group by city")));
+        attemptService.submit(asha, a.getId(), a.getLeaseId());
+        assertEquals(15.0, graded(a.getId()).getScore());
+    }
+
     // ------------------------------------------------------------------ the practice area, against the real runner
 
     @Autowired com.devanshedutech.portal.service.PracticeService practice;

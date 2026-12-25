@@ -215,6 +215,35 @@ live runner reports the data science studio up. The button itself was not presse
 me (it writes a test into a real course); the owner's dataset `student-placement` is waiting in
 AI & Machine Learning.
 
+### Phase 8 — a whole test on one page (2026-12-25, owner's request)
+
+Owner, looking at the New test form with Kind "SQL lab": "all the thing to add question for the
+student is very difficult, look at that SQL also."
+
+- [x] `QuickTest` + `QuickTestController` (`/api/portal/admin/quick/...`, needs ASSESSMENT_MANAGE
+      on the course):
+      `POST /test` saves the typed questions and the test in one transaction and publishes it;
+      one bad question stops everything and is named ("Question 2: ..."). Lab questions are
+      verified by the runner before students can see them, as on the full path.
+      `POST /try-code` runs the teacher's own program on the example inputs, so expected
+      outputs are never typed. `POST /try-sql` shows what the correct query returns.
+      `GET /sql-tables` offers ready tables (a small built-in "college" set, always there, and
+      the course "shop" data when the files are in the build), each with a second set of rows.
+      `POST /sql-tables/csv` turns uploaded CSV files into tables (types worked out, a second
+      set made by leaving rows out).
+- [x] Defaults chosen so the teacher is not asked: practice = PRACTICE policy, 3 tries, best
+      counts; exam = STANDARD policy, 1 try, needs a closing time, five-leaves rule. Tests go
+      into a series called "Class tests" (made on first use) unless started from a series.
+      Kind is worked out from the questions.
+- [x] `SimpleTest.tsx`: the Tests tab opens with "Make a test"; four kinds of question typed
+      on the page, or reuse one from the bank; unfinished questions get a note saying what is
+      missing; what is typed is kept in the browser until the test is saved. The old form is
+      still used to edit a test and is linked as "Use the full form"
+- [x] `QuickTestTest` (4) and live `quickTestWithLabs`; full suite 602 passing; browser
+      walkthrough with all four kinds, an uploaded CSV table, and an accidental reload
+- [ ] Not built: typing many choose-the-answer questions at once from pasted text (the Excel
+      import in the Question bank tab still does that); the Question bank's own form is unchanged
+
 ## Routes
 
 Student: `/portal` (dashboard), `/portal/login?next=…`, `/portal/course/:idOrSlug`,
