@@ -66,7 +66,13 @@ public class AttemptService {
     static final int MAX_TEXT = 20_000;
     static final int MAX_CODE = 100_000;
 
-    private static final Set<String> INTEGRITY_TYPES = Set.of("VISIBILITY_HIDDEN", "FULLSCREEN_EXIT", "CONFLICTING_SESSION");
+    /**
+     * What counts as leaving the test. WINDOW_LEFT is the test's window losing focus for more
+     * than a moment while still on screen: another program, another browser window, a second
+     * monitor. The owner's rule for exams (26 Dec 2026) is that this is warned and counted like
+     * a change of tab; before that it was only noted, and students could Alt+Tab unseen.
+     */
+    private static final Set<String> INTEGRITY_TYPES = Set.of("VISIBILITY_HIDDEN", "FULLSCREEN_EXIT", "CONFLICTING_SESSION", "WINDOW_LEFT");
     private static final Set<String> WEAK_TYPES = Set.of("WINDOW_BLUR", "CLIPBOARD_BLOCKED");
     private static final Set<String> NETWORK_TYPES = Set.of("OFFLINE", "RECONNECT");
 

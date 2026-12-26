@@ -429,6 +429,35 @@ class PortalFlowTest {
     }
 
     @Test
+    @DisplayName("switching to another window or app is warned and counted like a change of tab; both at once are one incident")
+    void leavingForAnotherWindow() {
+        User asha = newStudent("Asha", course, morning);
+        Question q1 = choice(course, "Functions", "Functions", "a");
+        Assessment t = simpleTest(series(course, null, "Week 7"), "Quiz 7", List.of(q1));
+        Attempt a = attemptService.start(asha, t.getId(), false).attempt();
+        String lease = a.getLeaseId();
+
+        // Alt+Tab to another program: the page stays on screen but its window is no longer in use.
+        var first = attemptService.event(asha, a.getId(), lease, "WINDOW_LEFT", 6000L, null);
+        assertEquals("WARN", first.action());
+        assertEquals(1, first.strikes());
+        assertTrue(first.message().contains("You left the test"), first.message());
+
+        // A change of tab reported in the same moment is the same incident, not a second strike.
+        clock.advance(Duration.ofSeconds(2));
+        assertEquals("NONE", attemptService.event(asha, a.getId(), lease, "VISIBILITY_HIDDEN", 2000L, null).action());
+        assertEquals(1, attempts.findById(a.getId()).orElseThrow().getStrikes());
+
+        // A window that lost focus only for an instant is still just noted.
+        clock.advance(Duration.ofSeconds(60));
+        assertEquals("NONE", attemptService.event(asha, a.getId(), lease, "WINDOW_BLUR", null, null).action());
+        assertEquals(1, attempts.findById(a.getId()).orElseThrow().getStrikes());
+
+        clock.advance(Duration.ofSeconds(60));
+        assertEquals(2, attemptService.event(asha, a.getId(), lease, "WINDOW_LEFT", 15000L, null).strikes());
+    }
+
+    @Test
     @DisplayName("a strict test submits on repeated violations only when it said it would")
     void strictAutoSubmit() {
         User asha = newStudent("Asha", course, morning);

@@ -326,6 +326,11 @@ answers were in the question bank, one question at a time.
       (the library's wrapper div had no height). It now keeps its box, has an always-visible
       scrollbar, and the results panel can be hidden for more room. Workaround on the old
       release: the "Plain text editor" box
+- [x] Leaving for another window or app (Alt+Tab, a second browser window) is now warned and
+      counted like a change of tab: new event WINDOW_LEFT, sent when the window has been out of
+      use for 2 seconds or more; a shorter flicker stays WINDOW_BLUR and is never counted.
+      Owner's decision of 26 Dec 2026, after students switched windows unseen in the first live
+      exam. This replaces the earlier default that a focus event alone never counts
 - [ ] NOT LIVE YET: built and pushed on 2026-12-26 while two exams were being sat on live, so
       the release was held back. Deploy as release portal11 when no attempt is in progress
 

@@ -20,7 +20,7 @@ public class IntegrityEvent {
     @Column(name = "attempt_id", nullable = false)
     private String attemptId;
 
-    /** VISIBILITY_HIDDEN, FULLSCREEN_EXIT, WINDOW_BLUR, CLIPBOARD_BLOCKED, CONFLICTING_SESSION, RECONNECT, OFFLINE. */
+    /** VISIBILITY_HIDDEN, WINDOW_LEFT, FULLSCREEN_EXIT, WINDOW_BLUR, CLIPBOARD_BLOCKED, CONFLICTING_SESSION, RECONNECT, OFFLINE. */
     @Column(name = "type", length = 64, nullable = false)
     private String type;
 
