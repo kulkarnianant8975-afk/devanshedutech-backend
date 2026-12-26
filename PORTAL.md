@@ -302,6 +302,21 @@ start the exam."
 Live since 2026-12-26 (release portal10): site, portal and admin answer (also at /Admin), 0 errors
 after start. The deploy command now refuses to run while any attempt is in progress.
 
+### Phase 11 — a test's questions and answers on one page (2026-12-26, owner's request)
+
+Owner: "where can I check the questions and answers of the test that I have sent to the students?"
+Before this the paper could be previewed without answers (Edit → Preview as a student) and the
+answers were in the question bank, one question at a time.
+
+- [x] `GET /api/portal/admin/tests/{id}/answer-key` (ASSESSMENT_VIEW on the course, the same
+      staff who already see keys in the question bank; each opening is written to the audit log)
+- [x] Tests list → "Questions & answers" on every test: each part, each question with the
+      correct option marked, the reference program with the tests it is marked on, the correct
+      query; a Print button
+- [x] `~/devansh-exams/make_answer_sheet.py` makes the same page as a file from a test file
+- [ ] NOT LIVE YET: built and pushed on 2026-12-26 while two exams were being sat on live, so
+      the release was held back. Deploy as release portal11 when no attempt is in progress
+
 ## Routes
 
 Student: `/portal` (dashboard), `/portal/login?next=…`, `/portal/course/:idOrSlug`,

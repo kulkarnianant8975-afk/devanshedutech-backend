@@ -600,6 +600,40 @@ public class StaffController {
                 "durationSeconds", t.getDurationSeconds()), "sections", frozen.sections());
     }
 
+    /**
+     * The whole paper with its answers on one page, for the staff who set and mark it: the same
+     * keys the question bank already shows them, gathered in the order of the test.
+     */
+    @GetMapping("/tests/{id}/answer-key")
+    public Map<String, Object> answerKey(@PathVariable String id, Authentication auth, HttpServletRequest request) {
+        Assessment t = testFor(auth, Permission.ASSESSMENT_VIEW, id);
+        User actor = access.requireCourse(auth, Permission.ASSESSMENT_VIEW, t.getCourseId());
+        Paper.Config config = builder.configOf(t);
+        List<Map<String, Object>> sections = new ArrayList<>();
+        double total = 0;
+        int count = 0;
+        for (Paper.Section section : config.sectionsOrEmpty()) {
+            List<Map<String, Object>> qs = new ArrayList<>();
+            double marks = 0;
+            for (Paper.Item item : section.items() == null ? List.<Paper.Item>of() : section.items()) {
+                Question q = questions.findById(item.questionId() == null ? "" : item.questionId()).orElse(null);
+                if (q == null) continue;
+                double worth = item.marks() == null ? (q.getDefaultMarks() == null ? 1 : q.getDefaultMarks()) : item.marks();
+                marks += worth;
+                qs.add(obj("id", q.getId(), "type", q.getType(), "title", q.getTitle(), "marks", worth,
+                        "body", Json.read(q.getBody(), Paper.Body.class), "key", Json.read(q.getAnswerKey(), Paper.Key.class)));
+            }
+            if (section.best() > 0 && !qs.isEmpty()) marks = marks / qs.size() * section.best();
+            total += marks;
+            count += qs.size();
+            sections.add(obj("title", section.title(), "countBest", section.best() == 0 ? null : section.best(), "marks", Scoring.round(marks), "questions", qs));
+        }
+        log(actor, "ANSWER_KEY_VIEWED", "ASSESSMENT", t.getId(), t.getTitle(), request);
+        return obj("test", obj("id", t.getId(), "title", t.getTitle(), "policy", t.getPolicy(), "status", t.getStatus(),
+                "durationSeconds", t.getDurationSeconds(), "questions", count, "totalMarks", Scoring.round(total),
+                "shuffled", Boolean.TRUE.equals(config.shuffleQuestions()) || Boolean.TRUE.equals(config.shuffleOptions())), "sections", sections);
+    }
+
     // ------------------------------------------------------------------ running a test
 
     /** Who is sitting it, how far they are, and when the server last heard from them. */
