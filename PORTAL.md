@@ -322,6 +322,10 @@ answers were in the question bank, one question at a time.
       screen: marks every runner-marked answer of the finished attempts again, keeps hand marks
 - [x] Under a Python error, one line saying what it means in plain words; the instructions say
       how to read the input
+- [x] Code editor: with a long program the editor grew past its box and could not be scrolled
+      (the library's wrapper div had no height). It now keeps its box, has an always-visible
+      scrollbar, and the results panel can be hidden for more room. Workaround on the old
+      release: the "Plain text editor" box
 - [ ] NOT LIVE YET: built and pushed on 2026-12-26 while two exams were being sat on live, so
       the release was held back. Deploy as release portal11 when no attempt is in progress
 
