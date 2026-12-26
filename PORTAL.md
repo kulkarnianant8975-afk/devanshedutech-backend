@@ -9,8 +9,8 @@ www.devanshedutech.com with `PORTAL_ENABLED=true` and the front end built with
 
 | Piece | On the server (`/srv/devanshedutech`) | Undo |
 |---|---|---|
-| Backend | image `devanshedutech-backend:20261226-portal12`, `BACKEND_TAG` in `.env` | `backups/pre-20261226-portal12/rollback.sh` (back to portal10, runner included; not while an exam is open); `backups/pre-20261224-portal4/rollback.sh` (two back); `backups/pre-20261224-portal3/rollback.sh` (two back); `backups/pre-20261224-portal2/rollback.sh` (back to the first portal release); `backups/pre-20261224-portal/rollback.sh` (back to before the portal) |
-| Front end | `frontend/releases/20261226-portal12` | same scripts; `backups/pre-fe-20261224-portal/rollback.sh` for before the portal |
+| Backend | image `devanshedutech-backend:20261226-portal13`, `BACKEND_TAG` in `.env` | `backups/pre-20261226-portal13/rollback.sh` (one release back; not while an exam is open); `backups/pre-20261224-portal4/rollback.sh` (two back); `backups/pre-20261224-portal3/rollback.sh` (two back); `backups/pre-20261224-portal2/rollback.sh` (back to the first portal release); `backups/pre-20261224-portal/rollback.sh` (back to before the portal) |
+| Front end | `frontend/releases/20261226-portal13` | same scripts; `backups/pre-fe-20261224-portal/rollback.sh` for before the portal |
 | Runner | `runner/` (compose project `devansh-runner`, with `docker-compose.server.yml`) | `docker compose -f docker-compose.yml -f docker-compose.server.yml down` there |
 | Database | 23 `portal_*` tables added (files handed in and camera photos live in the `media` volume under `portal-work/` and `portal-camera/`, not in the database dump); dumps from before each release in `backups/pre-20261224-portal*/database.dump` | `deploy/portal-drop.sql` |
 
@@ -388,6 +388,9 @@ wise, also from the student side."
       What is waiting to be marked opens by itself. Needs `parts` in `GET /admin/attempts/{id}`
 - [x] Student's result page: the same layout; ranks and topics moved below the answers
 - [x] 608 backend / 208 front-end tests; checked in a browser at desktop and phone width
+
+Live since 2026-12-26 17:50 (release portal13): site, portal and admin answer, backend reaches
+the runner, 0 errors after start.
 
 ## Routes
 
