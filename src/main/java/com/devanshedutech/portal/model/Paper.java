@@ -111,14 +111,29 @@ public final class Paper {
                          Boolean shuffleQuestions, Boolean shuffleOptions,
                          Integer strikeThreshold, Boolean autoSubmitOnStrikes,
                          Boolean showSolutions, Boolean floorAtZero,
-                         List<Section> sections, Integer autoSubmitAfter) {
+                         List<Section> sections, Integer autoSubmitAfter, Boolean camera) {
+
+        /** How a test was described before the camera watch existed: no camera. */
+        public Config(String syllabus, String allowedTools, String integrityRules, Double passPercent, String rankingPolicy,
+                      Boolean shuffleQuestions, Boolean shuffleOptions, Integer strikeThreshold, Boolean autoSubmitOnStrikes,
+                      Boolean showSolutions, Boolean floorAtZero, List<Section> sections, Integer autoSubmitAfter) {
+            this(syllabus, allowedTools, integrityRules, passPercent, rankingPolicy, shuffleQuestions, shuffleOptions,
+                    strikeThreshold, autoSubmitOnStrikes, showSolutions, floorAtZero, sections, autoSubmitAfter, null);
+        }
+
+        /**
+         * Whether students are watched by their own camera during this exam: a model on the
+         * student's computer looks for a phone, a second person or an empty seat, and a photo
+         * of such a moment is kept for the staff. Off unless an instructor switches it on.
+         */
+        public boolean cameraOn() { return Boolean.TRUE.equals(camera); }
 
         /** How a test was described before {@code autoSubmitAfter} existed; such tests use the default. */
         public Config(String syllabus, String allowedTools, String integrityRules, Double passPercent, String rankingPolicy,
                       Boolean shuffleQuestions, Boolean shuffleOptions, Integer strikeThreshold, Boolean autoSubmitOnStrikes,
                       Boolean showSolutions, Boolean floorAtZero, List<Section> sections) {
             this(syllabus, allowedTools, integrityRules, passPercent, rankingPolicy, shuffleQuestions, shuffleOptions,
-                    strikeThreshold, autoSubmitOnStrikes, showSolutions, floorAtZero, sections, null);
+                    strikeThreshold, autoSubmitOnStrikes, showSolutions, floorAtZero, sections, null, null);
         }
 
         /** Leaving the test this many times submits it. The institute's rule unless a test says otherwise. */

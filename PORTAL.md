@@ -334,6 +334,40 @@ answers were in the question bank, one question at a time.
 - [ ] NOT LIVE YET: built and pushed on 2026-12-26 while two exams were being sat on live, so
       the release was held back. Deploy as release portal11 when no attempt is in progress
 
+### Phase 12 — exams watched by the student's own camera (2026-12-26, owner's request)
+
+Owner: "I can't detect who is watching the question on mobile and then typing"; asked for an AI
+that watches the student by webcam. Answers to my questions: some exam computers have no
+camera; run the AI on the student's computer; a camera flag counts like leaving the test.
+This overrides the original plan's "camera off by default" only for exams where an instructor
+switches it on: it is off unless ticked, never used for practice, and needs the student's consent.
+
+- [x] `Paper.Config.camera`; `CameraPhoto` (`portal_camera_photos`), `CameraWatch`,
+      `POST /api/portal/attempts/{id}/camera` (multipart kind + JPEG, lease required).
+      Photos are files in the media volume under `portal-camera/`, named by a random id;
+      only a JPEG up to 300 KB is accepted; served to staff as image/jpeg, nosniff, sandboxed.
+      Deleted after `app.portal.camera-retention-days` (30)
+- [x] Counted (INTEGRITY, same 5-warning rule and 10-second merge as leaving the test):
+      CAMERA_PHONE, CAMERA_PEOPLE, CAMERA_NO_FACE, CAMERA_OFF. Noted only: CAMERA_LOOKING_AWAY,
+      CAMERA_ON, CAMERA_NONE, CAMERA_NO_AI. Looking down is not reported at all: everyone looks
+      at the keyboard, and the owner's "count it" would otherwise end honest students' exams
+- [x] Browser: `src/portal/proctor/cameraWatch.ts`. MediaPipe Tasks Vision on CPU, two models
+      (EfficientDet-Lite0 for phone and person, BlazeFace for faces), one look every 2 s
+      (about 60 ms). A phone must be seen in 2 of 3 looks, a second person in 3, an empty seat
+      for 12 s. The live video never leaves the computer. Model files are served from this site
+      (`public/proctor/`, fetched by `npm run proctor:assets`, not in the repository, not in
+      the service worker's precache)
+- [x] Student: camera check and consent in the instructions dialog; a computer with no camera
+      can still start and is reported as CAMERA_NONE; a "camera on" tile with their own picture
+- [x] Staff: "Watch by camera" in the test file screen, the one-page maker and the full form;
+      Monitor shows No camera / On / N seen by camera; the attempt page shows the photos
+- [x] `CameraWatchTest` (2), `cameraWatch.test.ts` (7); full suite 608 backend, 208 front end.
+      Model check on 22 public photos: a phone found in 5 of the 6 that clearly show one (missed
+      in very dim light), no false alarm in the rest. End to end with a simulated webcam:
+      phone, empty seat and second person each warned and photographed on time
+- [ ] NOT judged in the real lab: lighting, camera angle and old computers. Needs a trial with
+      a few students before it is relied on. A phone held below the camera cannot be seen
+
 ## Routes
 
 Student: `/portal` (dashboard), `/portal/login?next=…`, `/portal/course/:idOrSlug`,

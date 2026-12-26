@@ -652,6 +652,25 @@ public class StaffController {
                 "shuffled", Boolean.TRUE.equals(config.shuffleQuestions()) || Boolean.TRUE.equals(config.shuffleOptions())), "sections", sections);
     }
 
+    @org.springframework.beans.factory.annotation.Autowired private com.devanshedutech.portal.service.CameraWatch cameraWatch;
+    @org.springframework.beans.factory.annotation.Autowired private com.devanshedutech.portal.repo.CameraPhotoRepository cameraPhotos;
+
+    /**
+     * One photo from a camera-watched exam, for the staff who may open that attempt. Sent as a
+     * picture and nothing else: the bytes came from a student's browser.
+     */
+    @GetMapping("/camera/{photoId}")
+    public org.springframework.http.ResponseEntity<org.springframework.core.io.Resource> cameraPhoto(@PathVariable String photoId, Authentication auth) {
+        com.devanshedutech.portal.model.CameraPhoto p = cameraWatch.require(photoId);
+        attemptFor(auth, Permission.ASSESSMENT_VIEW, p.getAttemptId());
+        return org.springframework.http.ResponseEntity.ok()
+                .contentType(org.springframework.http.MediaType.IMAGE_JPEG)
+                .header("X-Content-Type-Options", "nosniff")
+                .header("Content-Security-Policy", "default-src 'none'; sandbox")
+                .header("Cache-Control", "private, no-store")
+                .body(new org.springframework.core.io.FileSystemResource(cameraWatch.fileOf(p)));
+    }
+
     // ------------------------------------------------------------------ running a test
 
     /** Who is sitting it, how far they are, and when the server last heard from them. */
@@ -667,6 +686,22 @@ public class StaffController {
         Map<String, User> userById = users.findAllById(all.stream().map(Attempt::getUserId).collect(Collectors.toSet())).stream()
                 .collect(Collectors.toMap(User::getId, u -> u));
         Instant now = access.clock().instant();
+        // For a camera-watched test: whether each student's camera came on, and how many moments it counted.
+        boolean watchedByCamera = builder.configOf(t).cameraOn();
+        Map<String, String> cameraOf = new java.util.HashMap<>();
+        Map<String, Long> cameraFlags = new java.util.HashMap<>();
+        if (watchedByCamera) {
+            List<String> ids = all.stream().map(Attempt::getId).toList();
+            for (com.devanshedutech.portal.model.CameraPhoto p : ids.isEmpty() ? List.<com.devanshedutech.portal.model.CameraPhoto>of() : cameraPhotos.findByAttemptIdIn(ids)) {
+                cameraOf.put(p.getAttemptId(), "ON");
+                if (Boolean.TRUE.equals(p.getCounted())) cameraFlags.merge(p.getAttemptId(), 1L, Long::sum);
+            }
+            for (Attempt x : all) {
+                if (cameraOf.containsKey(x.getId())) continue;
+                boolean none = events.findByAttemptIdOrderByServerAtAsc(x.getId()).stream().anyMatch(e -> e.getType().contains("CAMERA_NONE"));
+                cameraOf.put(x.getId(), none ? "NONE" : "WAITING");
+            }
+        }
         return all.stream().sorted(Comparator.comparing(Attempt::getStartedAt).reversed()).map(a -> {
             List<AttemptAnswer> mine = rows.getOrDefault(a.getId(), List.of());
             Instant lastSave = mine.stream().map(AttemptAnswer::getSavedAt).filter(x -> x != null).max(Comparator.naturalOrder()).orElse(null);
@@ -682,6 +717,7 @@ public class StaffController {
                     "lastSeenAt", a.getLeaseSeenAt(),
                     "strikes", a.getStrikes(), "flagged", Boolean.TRUE.equals(a.getFlaggedForReview()),
                     "extraSeconds", a.getExtraSeconds(), "voided", Boolean.TRUE.equals(a.getVoided()),
+                    "camera", cameraOf.get(a.getId()), "cameraFlags", cameraFlags.getOrDefault(a.getId(), 0L),
                     "score", a.getScore(), "maxScore", a.getMaxScore(), "percent", a.getPercent(), "passed", a.getPassed(),
                     "toMark", mine.stream().filter(x -> Scoring.NEEDS_REVIEW.equals(x.getGrading())).count());
         }).toList();
@@ -768,6 +804,8 @@ public class StaffController {
                 "strikes", a.getStrikes(), "flagged", Boolean.TRUE.equals(a.getFlaggedForReview()),
                 "voided", Boolean.TRUE.equals(a.getVoided()), "extraSeconds", a.getExtraSeconds(),
                 "questions", qs,
+                "camera", builder.configOf(t).cameraOn(),
+                "photos", cameraWatch.of(id).stream().map(p -> obj("id", p.getId(), "kind", p.getKind(), "counted", Boolean.TRUE.equals(p.getCounted()), "at", p.getTakenAt())).toList(),
                 "events", events.findByAttemptIdOrderByServerAtAsc(id).stream().map(e -> obj("type", e.getType(),
                         "category", e.getCategory(), "at", e.getServerAt(), "merged", e.getMerged(),
                         "durationMs", e.getDurationMs(), "detail", e.getDetail())).toList(),

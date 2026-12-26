@@ -150,6 +150,23 @@ public class StudentController {
         return attempts.event(student, id, lease, body.type(), body.durationMs(), body.detail());
     }
 
+    /**
+     * A photo from the student's own camera during a camera-watched exam: of a moment the model
+     * in their browser found unusual, or a routine one. Live video is never sent.
+     */
+    @PostMapping(value = "/attempts/{id}/camera", consumes = org.springframework.http.MediaType.MULTIPART_FORM_DATA_VALUE)
+    public AttemptService.EventResult cameraPhoto(@PathVariable String id, @RequestHeader(value = LEASE, required = false) String lease,
+                                                  @org.springframework.web.bind.annotation.RequestParam String kind,
+                                                  @org.springframework.web.bind.annotation.RequestParam org.springframework.web.multipart.MultipartFile photo,
+                                                  Authentication auth) {
+        User student = access.requireStudent(auth);
+        limit("camera", student, 40);
+        return cameraWatch.photo(student, id, lease, kind, photo);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.devanshedutech.portal.service.CameraWatch cameraWatch;
+
     /** Keeps the lease alive and tells the browser the real time left, extra time included. */
     @PostMapping("/attempts/{id}/heartbeat")
     public Map<String, Object> heartbeat(@PathVariable String id, @RequestHeader(value = LEASE, required = false) String lease,

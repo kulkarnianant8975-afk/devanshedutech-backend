@@ -76,24 +76,32 @@ public class QuickTest {
     public record Input(String courseId, String seriesId, String batchId, String title, String mode, Integer minutes,
                         Integer attempts, Instant closesAt, Boolean publish, List<Item> questions,
                         List<Part> sections, String syllabus, Boolean shuffleQuestions, Boolean shuffleOptions, Double passPercent,
-                        Instant opensAt, List<String> batchIds, Boolean strict, String instructions) {
+                        Instant opensAt, List<String> batchIds, Boolean strict, String instructions, Boolean camera) {
+
+        public Input(String courseId, String seriesId, String batchId, String title, String mode, Integer minutes,
+                     Integer attempts, Instant closesAt, Boolean publish, List<Item> questions,
+                     List<Part> sections, String syllabus, Boolean shuffleQuestions, Boolean shuffleOptions, Double passPercent, Instant opensAt,
+                     List<String> batchIds, Boolean strict, String instructions) {
+            this(courseId, seriesId, batchId, title, mode, minutes, attempts, closesAt, publish, questions, sections, syllabus, shuffleQuestions,
+                    shuffleOptions, passPercent, opensAt, batchIds, strict, instructions, null);
+        }
 
         public Input(String courseId, String seriesId, String batchId, String title, String mode, Integer minutes,
                      Integer attempts, Instant closesAt, Boolean publish, List<Item> questions,
                      List<Part> sections, String syllabus, Boolean shuffleQuestions, Boolean shuffleOptions, Double passPercent, Instant opensAt) {
             this(courseId, seriesId, batchId, title, mode, minutes, attempts, closesAt, publish, questions, sections, syllabus, shuffleQuestions,
-                    shuffleOptions, passPercent, opensAt, null, null, null);
+                    shuffleOptions, passPercent, opensAt, null, null, null, null);
         }
 
         public Input(String courseId, String seriesId, String batchId, String title, String mode, Integer minutes,
                      Integer attempts, Instant closesAt, Boolean publish, List<Item> questions) {
-            this(courseId, seriesId, batchId, title, mode, minutes, attempts, closesAt, publish, questions, null, null, null, null, null, null, null, null, null);
+            this(courseId, seriesId, batchId, title, mode, minutes, attempts, closesAt, publish, questions, null, null, null, null, null, null, null, null, null, null);
         }
 
         public Input(String courseId, String seriesId, String batchId, String title, String mode, Integer minutes,
                      Integer attempts, Instant closesAt, Boolean publish, List<Item> questions,
                      List<Part> sections, String syllabus, Boolean shuffleQuestions, Boolean shuffleOptions, Double passPercent) {
-            this(courseId, seriesId, batchId, title, mode, minutes, attempts, closesAt, publish, questions, sections, syllabus, shuffleQuestions, shuffleOptions, passPercent, null, null, null, null);
+            this(courseId, seriesId, batchId, title, mode, minutes, attempts, closesAt, publish, questions, sections, syllabus, shuffleQuestions, shuffleOptions, passPercent, null, null, null, null, null);
         }
     }
 
@@ -215,7 +223,8 @@ public class QuickTest {
 
             Paper.Config config = new Paper.Config(in.syllabus() == null || in.syllabus().isBlank() ? null : in.syllabus().trim(),
                     practice ? "Your notes. This is practice." : null, instructions, pass, practice ? "BEST" : "FIRST",
-                    Boolean.TRUE.equals(in.shuffleQuestions()), Boolean.TRUE.equals(in.shuffleOptions()), 3, false, true, true, sections);
+                    Boolean.TRUE.equals(in.shuffleQuestions()), Boolean.TRUE.equals(in.shuffleOptions()), 3, false, true, true, sections, null,
+                    !practice && Boolean.TRUE.equals(in.camera()) ? Boolean.TRUE : null);
             // A paper in several parts that mixes kinds of question is a sectional test.
             String kind = sections.size() > 1 && types.stream().distinct().count() > 1 ? "SECTIONAL" : kindOf(types, practice);
             Assessment first = null;

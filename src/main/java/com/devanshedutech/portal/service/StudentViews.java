@@ -311,6 +311,7 @@ public class StudentViews {
                 "syllabus", config.syllabus(),
                 "allowedTools", config.allowedTools(),
                 "integrityRules", config.integrityRules(),
+                "camera", !t.isPractice() && config.cameraOn(),
                 "sections", sections,
                 "questions", count,
                 "totalMarks", Scoring.round(total),
@@ -350,7 +351,8 @@ public class StudentViews {
                 "lease", a.getLeaseId(),
                 "test", obj("id", t.getId(), "title", t.getTitle(), "kind", t.getKind(), "policy", t.getPolicy(),
                         "courseId", t.getCourseId(), "allowedTools", config.allowedTools(),
-                        "strikeThreshold", config.flagAt(), "autoSubmitAt", t.isPractice() ? 0 : config.autoSubmitAt()),
+                        "strikeThreshold", config.flagAt(), "autoSubmitAt", t.isPractice() ? 0 : config.autoSubmitAt(),
+                        "camera", !t.isPractice() && config.cameraOn()),
                 "sections", attemptService.frozenOf(a).sections(),
                 // Sections with their own limit: when each closes, on the server's clock.
                 "sectionTimers", attemptService.sectionView(a, attemptService.frozenOf(a), now()),

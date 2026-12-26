@@ -72,8 +72,21 @@ public class AttemptService {
      * monitor. The owner's rule for exams (26 Dec 2026) is that this is warned and counted like
      * a change of tab; before that it was only noted, and students could Alt+Tab unseen.
      */
-    private static final Set<String> INTEGRITY_TYPES = Set.of("VISIBILITY_HIDDEN", "FULLSCREEN_EXIT", "CONFLICTING_SESSION", "WINDOW_LEFT");
-    private static final Set<String> WEAK_TYPES = Set.of("WINDOW_BLUR", "CLIPBOARD_BLOCKED");
+    private static final Set<String> INTEGRITY_TYPES = Set.of("VISIBILITY_HIDDEN", "FULLSCREEN_EXIT", "CONFLICTING_SESSION", "WINDOW_LEFT",
+            "CAMERA_PHONE", "CAMERA_PEOPLE", "CAMERA_NO_FACE", "CAMERA_OFF");
+    private static final Set<String> WEAK_TYPES = Set.of("WINDOW_BLUR", "CLIPBOARD_BLOCKED",
+            "CAMERA_LOOKING_AWAY", "CAMERA_ON", "CAMERA_NONE", "CAMERA_NO_AI");
+
+    /** What the student is told happened, by kind of event. */
+    private static String lead(String type) {
+        return switch (type) {
+            case "CAMERA_PHONE" -> "The camera saw a phone.";
+            case "CAMERA_PEOPLE" -> "The camera saw another person with you.";
+            case "CAMERA_NO_FACE" -> "The camera could not see you at your seat.";
+            case "CAMERA_OFF" -> "The camera was switched off or covered.";
+            default -> "You left the test.";
+        };
+    }
     private static final Set<String> NETWORK_TYPES = Set.of("OFFLINE", "RECONNECT");
 
     private final AssessmentRepository tests;
@@ -522,6 +535,31 @@ public class AttemptService {
         return record(a, t, type, durationMs, detail);
     }
 
+    /** For the camera watch: the attempt must be this student's, running, held by this browser, and watched by camera. */
+    @Transactional(noRollbackFor = PortalProblem.class)
+    public void requireWatched(User student, String attemptId, String lease) {
+        Attempt a = requireWritable(student, attemptId, lease);
+        Assessment t = tests.findById(a.getTestId()).orElseThrow();
+        if (t.isPractice() || !configOf(t).cameraOn()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This test is not watched by camera.");
+        }
+    }
+
+    /**
+     * What the camera watch reports. With no type (a routine photo) nothing is recorded and the
+     * student's present count is returned.
+     */
+    @Transactional(noRollbackFor = PortalProblem.class)
+    public EventResult cameraEvent(User student, String attemptId, String lease, String type, String detail) {
+        Attempt a = requireWritable(student, attemptId, lease);
+        Assessment t = tests.findById(a.getTestId()).orElseThrow();
+        if (type == null) {
+            Paper.Config config = configOf(t);
+            return new EventResult(a.getStrikes(), config.autoSubmitAt() > 0 ? config.autoSubmitAt() : config.flagAt(), "NONE", null);
+        }
+        return record(a, t, type, null, detail);
+    }
+
     private EventResult record(Attempt a, Assessment t, String rawType, Long durationMs, String detail) {
         Paper.Config config = configOf(t);
         int flagAt = config.flagAt(), submitAt = config.autoSubmitAt();
@@ -533,6 +571,9 @@ public class AttemptService {
         // Practice is unwatched, and fullscreen is only asked for in a strict exam.
         if (category == null || t.isPractice()) return new EventResult(a.getStrikes(), shown, "NONE", null);
         if ("FULLSCREEN_EXIT".equals(type) && !"STRICT".equals(t.getPolicy())) category = "WEAK";
+        // The camera only says anything about a test that is watched by camera.
+        boolean camera = type.startsWith("CAMERA_");
+        if (camera && !config.cameraOn()) return new EventResult(a.getStrikes(), shown, "NONE", null);
 
         Instant now = now();
         IntegrityEvent last = events.findFirstByAttemptIdAndCategoryOrderByLastAtDesc(a.getId(), category).orElse(null);
@@ -561,11 +602,13 @@ public class AttemptService {
             // instructor sees why and when it ended and can allow a retake.
             events.save(IntegrityEvent.builder().id(UUID.randomUUID().toString()).attemptId(a.getId())
                     .type("AUTO_SUBMITTED").category("INTEGRITY").serverAt(now.plusMillis(1)).lastAt(now.plusMillis(1)).merged(1)
-                    .detail("Left the test " + strikes + " times; the limit for this test is " + submitAt + ".").build());
+                    .detail((config.cameraOn() ? strikes + " warnings (leaving the test, or seen by the camera)" : "Left the test " + strikes + " times")
+                            + "; the limit for this test is " + submitAt + ".").build());
             attempts.save(a);
             finalizeAttempt(a, "POLICY", now);
-            return new EventResult(strikes, shown, "SUBMITTED",
-                    "You left the test " + strikes + " times, so it has been submitted, as the rules said before you started. "
+            return new EventResult(strikes, shown, "SUBMITTED", (camera
+                    ? lead(type) + " That is " + strikes + " of " + submitAt + " warnings, so the test has been submitted, as the rules said before you started. "
+                    : "You left the test " + strikes + " times, so it has been submitted, as the rules said before you started. ")
                     + "The answers you had saved are kept and will be marked. If this was a mistake, ask your instructor for a review.");
         }
 
@@ -573,16 +616,16 @@ public class AttemptService {
         String message;
         if (submitAt > 0) {
             int left = submitAt - strikes;
-            message = "You left the test. That is " + strikes + " of " + submitAt + ". "
-                    + (left == 1 ? "This is the last warning: leave once more and the test is submitted with what you have saved."
+            message = lead(type) + " That is " + strikes + " of " + submitAt + ". "
+                    + (left == 1 ? "This is the last warning: once more and the test is submitted with what you have saved."
                                  : "After " + submitAt + " times the test is submitted automatically with what you have saved.")
                     + (strikes >= flagAt ? " Your instructor will also review this attempt." : "")
-                    + " Your answers so far are saved; please stay on this page.";
+                    + (camera ? " Your answers so far are saved." : " Your answers so far are saved; please stay on this page.");
         } else if (strikes >= flagAt) {
-            message = "You have left the test " + strikes + " times. Your instructor will review this attempt. "
+            message = (camera ? lead(type) + " That is warning " + strikes + ". " : "You have left the test " + strikes + " times. ") + "Your instructor will review this attempt. "
                     + "Your answers are saved and you can carry on.";
         } else {
-            message = "You left the test. Please stay on this page until you submit. Warning " + strikes + " of " + flagAt + ".";
+            message = lead(type) + (camera ? "" : " Please stay on this page until you submit.") + " Warning " + strikes + " of " + flagAt + ".";
         }
         attempts.save(a);
         return new EventResult(strikes, shown, action, message);
