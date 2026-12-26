@@ -277,6 +277,28 @@ Live since 2026-12-26 (release portal9): site, portal and admin answer, 0 errors
 live runner reports Python and SQL up. The exam file was not loaded on live by me: the owner
 gives it to Data Science & ML and Data Analytics with Gen AI and chooses the times.
 
+### Phase 10 — instructions before an exam, strict switch, several batches (2026-12-26, owner's request)
+
+Owner, giving the first exam on live: "why is there no option to add multiple batches; the rule
+should be no copy-paste and no switching tabs; all the instructions should be there when they
+start the exam."
+
+- [x] `QuickTest.Input`: `batchIds` (one copy of the test for each ticked batch, in that batch's
+      "Class tests" series, on the same questions, so each batch has its own results),
+      `strict` (policy STRICT: fullscreen, copy / cut / paste / right-click off) and
+      `instructions` (the teacher's own, kept in `integrityRules`)
+- [x] Student: an Instructions card on the test page and an instructions dialog when Start is
+      pressed. Every rule is built from the test's own settings; the timer starts only after
+      "I have read and understood" is ticked. The same list opens from "Instructions" in the
+      exam header. Practice tests are unchanged
+- [x] Staff: tick-list of batches, strict switch (on by default for an exam) and an
+      instructions box in "Use a ready-made test file"; batches and strict in the one-page maker
+- [x] Fixed: the public site header showed over the admin panel at /Admin (capital A)
+- [x] `QuickTestTest.severalBatches`; full suite 604 passing; browser walkthrough: two of three
+      batches ticked, the third batch's student does not see the exam, paste is refused
+- [ ] Tab switching cannot be prevented by a web page, only recorded; the limit stays at 5
+      leaves (owner's decision of 24 Dec). One combined rank list across batches is not built
+
 ## Routes
 
 Student: `/portal` (dashboard), `/portal/login?next=…`, `/portal/course/:idOrSlug`,

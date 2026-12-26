@@ -76,21 +76,34 @@ public class QuickTest {
     public record Input(String courseId, String seriesId, String batchId, String title, String mode, Integer minutes,
                         Integer attempts, Instant closesAt, Boolean publish, List<Item> questions,
                         List<Part> sections, String syllabus, Boolean shuffleQuestions, Boolean shuffleOptions, Double passPercent,
-                        Instant opensAt) {
+                        Instant opensAt, List<String> batchIds, Boolean strict, String instructions) {
+
+        public Input(String courseId, String seriesId, String batchId, String title, String mode, Integer minutes,
+                     Integer attempts, Instant closesAt, Boolean publish, List<Item> questions,
+                     List<Part> sections, String syllabus, Boolean shuffleQuestions, Boolean shuffleOptions, Double passPercent, Instant opensAt) {
+            this(courseId, seriesId, batchId, title, mode, minutes, attempts, closesAt, publish, questions, sections, syllabus, shuffleQuestions,
+                    shuffleOptions, passPercent, opensAt, null, null, null);
+        }
 
         public Input(String courseId, String seriesId, String batchId, String title, String mode, Integer minutes,
                      Integer attempts, Instant closesAt, Boolean publish, List<Item> questions) {
-            this(courseId, seriesId, batchId, title, mode, minutes, attempts, closesAt, publish, questions, null, null, null, null, null, null);
+            this(courseId, seriesId, batchId, title, mode, minutes, attempts, closesAt, publish, questions, null, null, null, null, null, null, null, null, null);
         }
 
         public Input(String courseId, String seriesId, String batchId, String title, String mode, Integer minutes,
                      Integer attempts, Instant closesAt, Boolean publish, List<Item> questions,
                      List<Part> sections, String syllabus, Boolean shuffleQuestions, Boolean shuffleOptions, Double passPercent) {
-            this(courseId, seriesId, batchId, title, mode, minutes, attempts, closesAt, publish, questions, sections, syllabus, shuffleQuestions, shuffleOptions, passPercent, null);
+            this(courseId, seriesId, batchId, title, mode, minutes, attempts, closesAt, publish, questions, sections, syllabus, shuffleQuestions, shuffleOptions, passPercent, null, null, null, null);
         }
     }
 
-    public record Made(String testId, String title, String status, int questions, double marks) {}
+    /** @param tests how many tests were made: one, or one for each batch that was ticked */
+    public record Made(String testId, String title, String status, int questions, double marks, int tests) {
+
+        public Made(String testId, String title, String status, int questions, double marks) {
+            this(testId, title, status, questions, marks, 1);
+        }
+    }
 
     private static String shortTitle(String prompt) {
         String line = prompt == null ? "" : prompt.strip().lines().findFirst().orElse("").strip();
@@ -117,7 +130,7 @@ public class QuickTest {
     public Made make(Input in, String by) {
         if (in.title() == null || in.title().isBlank()) throw bad("Give the test a name.");
         if (in.title().length() > 150) throw bad("Keep the test name under 150 letters.");
-        boolean practice = !"EXAM".equalsIgnoreCase(in.mode());
+        boolean practice = !"EXAM".equalsIgnoreCase(in.mode()) && !"STRICT".equalsIgnoreCase(in.mode());
         int minutes = in.minutes() == null ? 30 : in.minutes();
         if (minutes < 1 || minutes > 600) throw bad("The time must be between 1 and 600 minutes.");
         int attempts = in.attempts() == null ? (practice ? 3 : 1) : in.attempts();
@@ -141,7 +154,16 @@ public class QuickTest {
         if (in.opensAt() != null && in.closesAt() != null && !in.closesAt().isAfter(in.opensAt())) {
             throw bad("The closing time must be after the time students can start.");
         }
-        String batchId = in.batchId() == null || in.batchId().isBlank() ? null : in.batchId();
+        // One batch, several batches, or (an empty list) every student of the course. Several
+        // batches each get their own copy of the test, built on the same questions, so each
+        // batch has its own results and ranks.
+        List<String> batches = new ArrayList<>();
+        if (in.batchIds() != null) for (String b : in.batchIds()) if (b != null && !b.isBlank() && !batches.contains(b)) batches.add(b);
+        if (batches.isEmpty()) batches.add(in.batchId() == null || in.batchId().isBlank() ? null : in.batchId());
+        if (batches.size() > 1 && in.seriesId() != null && !in.seriesId().isBlank()) throw bad("A test started from a group of tests goes to that group's batch only.");
+        boolean strict = !practice && (Boolean.TRUE.equals(in.strict()) || "STRICT".equalsIgnoreCase(in.mode()));
+        String instructions = in.instructions() == null || in.instructions().isBlank() ? null : in.instructions().trim();
+        if (instructions != null && instructions.length() > 2000) throw bad("Keep the instructions under 2000 letters.");
 
         return tx.execute(status -> {
             List<Paper.Section> sections = new ArrayList<>();
@@ -191,27 +213,32 @@ public class QuickTest {
             }
             final int questionCount = count;
 
-            TestSeries series;
-            if (in.seriesId() != null && !in.seriesId().isBlank()) {
-                series = builder.requireSeries(in.seriesId());
-                if (!series.getCourseId().equals(in.courseId())) throw bad("That group of tests belongs to another course.");
-            } else {
-                series = seriesRepo.findByCourseIdOrderByCreatedAtAsc(in.courseId()).stream()
-                        .filter(s -> SERIES_TITLE.equals(s.getTitle()) && Objects.equals(s.getBatchId(), batchId) && !"ARCHIVED".equals(s.getStatus()))
-                        .findFirst()
-                        .orElseGet(() -> builder.saveSeries(null, new TestBuilder.SeriesInput(in.courseId(), batchId, SERIES_TITLE,
-                                "Tests and practice set by your teacher.", null, null, "MEDIUM", "PUBLISHED"), by));
-            }
             Paper.Config config = new Paper.Config(in.syllabus() == null || in.syllabus().isBlank() ? null : in.syllabus().trim(),
-                    practice ? "Your notes. This is practice." : null, null, pass, practice ? "BEST" : "FIRST",
+                    practice ? "Your notes. This is practice." : null, instructions, pass, practice ? "BEST" : "FIRST",
                     Boolean.TRUE.equals(in.shuffleQuestions()), Boolean.TRUE.equals(in.shuffleOptions()), 3, false, true, true, sections);
             // A paper in several parts that mixes kinds of question is a sectional test.
             String kind = sections.size() > 1 && types.stream().distinct().count() > 1 ? "SECTIONAL" : kindOf(types, practice);
-            Assessment t = builder.saveTest(null, new TestBuilder.TestInput(series.getId(), in.title().trim(), kind,
-                    practice ? "PRACTICE" : "STANDARD", in.opensAt(), practice ? null : in.closesAt(), minutes * 60, attempts, null, 1.0,
-                    !practice, false, config), by);
-            if (publish) t = builder.publish(t.getId());
-            return new Made(t.getId(), t.getTitle(), t.getStatus(), questionCount, Scoring.round(total));
+            Assessment first = null;
+            for (String batchId : batches) {
+                TestSeries series;
+                if (in.seriesId() != null && !in.seriesId().isBlank()) {
+                    series = builder.requireSeries(in.seriesId());
+                    if (!series.getCourseId().equals(in.courseId())) throw bad("That group of tests belongs to another course.");
+                } else {
+                    series = seriesRepo.findByCourseIdOrderByCreatedAtAsc(in.courseId()).stream()
+                            .filter(s -> SERIES_TITLE.equals(s.getTitle()) && Objects.equals(s.getBatchId(), batchId) && !"ARCHIVED".equals(s.getStatus()))
+                            .findFirst()
+                            .orElseGet(() -> builder.saveSeries(null, new TestBuilder.SeriesInput(in.courseId(), batchId, SERIES_TITLE,
+                                    "Tests and practice set by your teacher.", null, null, "MEDIUM", "PUBLISHED"), by));
+                }
+                Assessment t = builder.saveTest(null, new TestBuilder.TestInput(series.getId(), in.title().trim(), kind,
+                        practice ? "PRACTICE" : strict ? "STRICT" : "STANDARD", in.opensAt(), practice ? null : in.closesAt(), minutes * 60, attempts, null, 1.0,
+                        !practice, false, config), by);
+                if (publish) t = builder.publish(t.getId());
+                if (first == null) first = t;
+            }
+            final Assessment t = first;
+            return new Made(t.getId(), t.getTitle(), t.getStatus(), questionCount, Scoring.round(total), batches.size());
         });
     }
 

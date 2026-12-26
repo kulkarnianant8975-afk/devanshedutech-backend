@@ -1,5 +1,6 @@
 package com.devanshedutech.portal;
 
+import com.devanshedutech.model.Batch;
 import com.devanshedutech.model.Course;
 import com.devanshedutech.portal.model.Assessment;
 import com.devanshedutech.portal.model.Paper;
@@ -16,6 +17,7 @@ import com.devanshedutech.portal.model.Attempt;
 import com.devanshedutech.portal.service.AttemptService;
 import com.devanshedutech.portal.service.StudentAccounts;
 import com.devanshedutech.portal.service.StudentViews;
+import com.devanshedutech.repository.BatchRepository;
 import com.devanshedutech.repository.CourseRepository;
 import com.devanshedutech.repository.LeadRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -46,6 +48,7 @@ class QuickTestTest {
     @Autowired StudentAccounts accounts;
     @Autowired StudentViews views;
     @Autowired LeadRepository leads;
+    @Autowired BatchRepository batchRepo;
     static long phone = 7300000000L + (System.nanoTime() % 90000000L);
 
     User student(String name) {
@@ -213,5 +216,32 @@ class QuickTestTest {
                 List.of(new QuickTest.Part("Any 1", 1, List.of(choice("X?", List.of("y", "n"), List.of("a"), 2), choice("Y?", List.of("y", "n"), List.of("a"), 3)))),
                 null, false, false, null), staffId));
         assertTrue(bad.getReason().contains("same marks"), bad.getReason());
+    }
+
+    @Test
+    @DisplayName("one exam for two of three batches: a strict copy for each ticked batch on the same questions, with the teacher's instructions")
+    void severalBatches() {
+        Batch b50 = batchRepo.save(Batch.builder().id(UUID.randomUUID().toString()).name("B-50").courseId(course.getId()).courseName(course.getName()).startDate(java.time.LocalDate.of(2027, 1, 1)).status("RUNNING").build());
+        Batch b55 = batchRepo.save(Batch.builder().id(UUID.randomUUID().toString()).name("B55").courseId(course.getId()).courseName(course.getName()).startDate(java.time.LocalDate.of(2027, 1, 1)).status("RUNNING").build());
+        Batch b57 = batchRepo.save(Batch.builder().id(UUID.randomUUID().toString()).name("B-57").courseId(course.getId()).courseName(course.getName()).startDate(java.time.LocalDate.of(2027, 1, 1)).status("RUNNING").build());
+        Instant closes = Instant.now().plus(Duration.ofDays(1));
+        QuickTest.Made made = quick.make(new QuickTest.Input(course.getId(), null, null, "Unit exam", "EXAM", 60, null, closes, true,
+                List.of(choice("Q1?", List.of("yes", "no"), List.of("a"), 1), written("Q2?", 4)),
+                null, null, false, false, null, null, List.of(b50.getId(), b57.getId()), true, "Keep your ID card on the desk. Rough work on paper only."), staffId);
+        assertEquals(2, made.tests());
+        assertEquals(2, questions.findByCourseIdOrderByUpdatedAtDesc(course.getId()).size(), "the questions are saved once and shared");
+
+        List<Assessment> all = tests.findByCourseId(course.getId());
+        assertEquals(2, all.size());
+        java.util.Set<String> batchesOfTests = new java.util.HashSet<>();
+        for (Assessment t : all) {
+            assertEquals("STRICT", t.getPolicy());
+            assertEquals("PUBLISHED", t.getStatus());
+            assertEquals("Keep your ID card on the desk. Rough work on paper only.", builder.configOf(t).integrityRules());
+            batchesOfTests.add(seriesRepo.findById(t.getSeriesId()).orElseThrow().getBatchId());
+        }
+        assertEquals(java.util.Set.of(b50.getId(), b57.getId()), batchesOfTests, "nothing for the batch that was not ticked");
+        assertFalse(batchesOfTests.contains(b55.getId()));
+        assertEquals(builder.configOf(all.get(0)).sections().get(0).items(), builder.configOf(all.get(1)).sections().get(0).items(), "the same paper in both");
     }
 }
