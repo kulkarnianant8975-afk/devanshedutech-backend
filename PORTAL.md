@@ -9,8 +9,8 @@ www.devanshedutech.com with `PORTAL_ENABLED=true` and the front end built with
 
 | Piece | On the server (`/srv/devanshedutech`) | Undo |
 |---|---|---|
-| Backend | image `devanshedutech-backend:20261225-portal8`, `BACKEND_TAG` in `.env` | `backups/pre-20261225-portal8/rollback.sh` (one release back); `backups/pre-20261224-portal4/rollback.sh` (two back); `backups/pre-20261224-portal3/rollback.sh` (two back); `backups/pre-20261224-portal2/rollback.sh` (back to the first portal release); `backups/pre-20261224-portal/rollback.sh` (back to before the portal) |
-| Front end | `frontend/releases/20261225-portal8` | same scripts; `backups/pre-fe-20261224-portal/rollback.sh` for before the portal |
+| Backend | image `devanshedutech-backend:20261226-portal9`, `BACKEND_TAG` in `.env` | `backups/pre-20261226-portal9/rollback.sh` (one release back; not while a "solve any N" exam is open); `backups/pre-20261224-portal4/rollback.sh` (two back); `backups/pre-20261224-portal3/rollback.sh` (two back); `backups/pre-20261224-portal2/rollback.sh` (back to the first portal release); `backups/pre-20261224-portal/rollback.sh` (back to before the portal) |
+| Front end | `frontend/releases/20261226-portal9` | same scripts; `backups/pre-fe-20261224-portal/rollback.sh` for before the portal |
 | Runner | `runner/` (compose project `devansh-runner`, with `docker-compose.server.yml`) | `docker compose -f docker-compose.yml -f docker-compose.server.yml down` there |
 | Database | 22 `portal_*` tables added (files handed in live in the `media` volume under `portal-work/`, not in the database dump); dumps from before each release in `backups/pre-20261224-portal*/database.dump` | `deploy/portal-drop.sql` |
 
@@ -272,6 +272,10 @@ subqueries.
       all five programs and nothing else 30/100
 - [ ] Not built: the one-page New test cannot make parts or "solve any N" (use a file or the
       full form)
+
+Live since 2026-12-26 (release portal9): site, portal and admin answer, 0 errors after start, the
+live runner reports Python and SQL up. The exam file was not loaded on live by me: the owner
+gives it to Data Science & ML and Data Analytics with Gen AI and chooses the times.
 
 ## Routes
 
