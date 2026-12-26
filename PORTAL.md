@@ -373,6 +373,22 @@ self-test 54 ok on the server, backend healthy and reaching the runner, the came
 its WebAssembly are served (application/wasm), 0 errors after start. Database: 23 `portal_*`
 tables. The deploy refuses to run while any attempt is in progress.
 
+### Phase 13 — a marked paper laid out part by part (2026-12-26, owner's request)
+
+Owner, looking at a student's attempt in the admin panel (45 questions as 45 full cards, each
+with a marks box): "all the things look messy, please arrange it in a clean way and section
+wise, also from the student side."
+
+- [x] `src/portal/parts.tsx`: a card per part of the paper (marks, bar, right / wrong / not
+      answered, "best N count"), parts that open and close, one line per question that opens to
+      the whole of it, and filters. Used by both pages
+- [x] Teacher's attempt page: part cards; tabs "Answers" and "What happened" (timeline and
+      camera photos); filters All / To mark / Wrong / Not answered / Correct; a line shows what
+      the student answered and what is correct; the marks box appears on "Change the marks".
+      What is waiting to be marked opens by itself. Needs `parts` in `GET /admin/attempts/{id}`
+- [x] Student's result page: the same layout; ranks and topics moved below the answers
+- [x] 608 backend / 208 front-end tests; checked in a browser at desktop and phone width
+
 ## Routes
 
 Student: `/portal` (dashboard), `/portal/login?next=…`, `/portal/course/:idOrSlug`,

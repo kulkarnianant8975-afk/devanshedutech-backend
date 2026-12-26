@@ -804,6 +804,10 @@ public class StaffController {
                 "strikes", a.getStrikes(), "flagged", Boolean.TRUE.equals(a.getFlaggedForReview()),
                 "voided", Boolean.TRUE.equals(a.getVoided()), "extraSeconds", a.getExtraSeconds(),
                 "questions", qs,
+                // The paper's parts in this student's order, so the page can be laid out part by part.
+                "parts", attemptService.frozenOf(a).sections().stream().map(sec -> obj("title", sec.title(),
+                        "countBest", sec.best() == 0 ? null : sec.best(),
+                        "questionIds", sec.questions().stream().map(Paper.FrozenQuestion::id).toList())).toList(),
                 "camera", builder.configOf(t).cameraOn(),
                 "photos", cameraWatch.of(id).stream().map(p -> obj("id", p.getId(), "kind", p.getKind(), "counted", Boolean.TRUE.equals(p.getCounted()), "at", p.getTakenAt())).toList(),
                 "events", events.findByAttemptIdOrderByServerAtAsc(id).stream().map(e -> obj("type", e.getType(),
