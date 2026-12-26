@@ -704,6 +704,36 @@ class PortalLabLiveTest {
         assertEquals(15.0, graded(a.getId()).getScore());
     }
 
+    // ------------------------------------------------------------------ prompts inside input(), and marking again
+
+    @Autowired JobWorker jobWorker;
+
+    @Test
+    @DisplayName("a beginner's program with words inside input() earns its marks, and a test's programs can be marked again")
+    void promptsAreNotPartOfTheAnswer() {
+        var item = new com.devanshedutech.portal.service.QuickTest.Item(null,
+                new com.devanshedutech.portal.service.QuickTest.NewQuestion("CODING", "Total of the marks",
+                        new Paper.Body("Read N, then N marks on one line, and print their total.", null, null, null, null, null,
+                                new Paper.CodeSpec(List.of("python"), Map.of(), List.of(), "", 2000, 256), null, null),
+                        new Paper.Key(null, null, null, null, null, null, null, null,
+                                new Paper.CodeKey(List.of(new Paper.TestCase("1", "3\n10 20 30", "60", 1.0, true, ""), new Paper.TestCase("2", "2\n5 6", "11", 1.0, false, "")),
+                                        "TOKENS", 0.0, Map.of("python", "n = int(input())\nprint(sum(int(x) for x in input().split()))\n"), 20), null, null)), 10.0);
+        var made = quick.make(new com.devanshedutech.portal.service.QuickTest.Input(course.getId(), null, null, "Prompts", "PRACTICE", 30, null, null, true, List.of(item)), staffId);
+
+        User asha = student("Asha");
+        Attempt a = attemptService.start(asha, made.testId(), false).attempt();
+        var q = attemptService.frozenOf(a).allQuestions().get(0);
+        String withPrompts = "n = int(input(\"Enter number of students: \"))\nmarks = [int(x) for x in input(\"Enter your marks: \").split()]\nprint(sum(marks))\n";
+        attemptService.save(asha, a.getId(), a.getLeaseId(), List.of(code(questions.findById(q.id()).orElseThrow(), 1, withPrompts)));
+        attemptService.submit(asha, a.getId(), a.getLeaseId());
+        assertEquals(10.0, graded(a.getId()).getScore(), "the words inside input() are not printed, so they cannot spoil the answer");
+
+        // Marking again gives the same marks, and leaves nothing waiting.
+        assertEquals(1, jobWorker.remark(a.getId()));
+        assertEquals(10.0, graded(a.getId()).getScore());
+        assertEquals(0, jobWorker.remark(UUID.randomUUID().toString()), "an attempt that does not exist is simply skipped");
+    }
+
     // ------------------------------------------------------------------ the practice area, against the real runner
 
     @Autowired com.devanshedutech.portal.service.PracticeService practice;

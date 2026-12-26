@@ -58,6 +58,19 @@ check("python runs each input separately", [c["stdout"].strip() for c in r["case
 SLOW = "import sys\nn = int(sys.stdin.read())\nwhile n > 1000: pass\nprint(n)\n"
 r = code("python", SLOW, ["5", "5000", "7"], timeMs=1000)
 check("a timeout stops one case and the next still runs", statuses(r) == ["OK", "TIMEOUT", "OK"], statuses(r))
+# The words inside input("...") are not part of the answer.
+r = code("python", "n = int(input('Enter number of students: '))\nmarks = [int(x) for x in input('Enter the marks: ').split()]\nprint(n, sum(marks))", ["3\n10 20 30"])
+check("python: a prompt inside input() is not printed", r["cases"][0]["status"] == "OK" and r["cases"][0]["stdout"].strip() == "3 60", r)
+r = code("python", "x = input('First: ')\ny = int(input('Marks: '))\nprint(x)", ["72 35 90\nabc"])
+check("python: an error names the student's own line and nothing of ours", r["cases"][0]["status"] == "RUNTIME_ERROR"
+      and 'File "/work/main.py", line 2' in r["cases"][0]["stderr"] and "ValueError" in r["cases"][0]["stderr"]
+      and ".launch" not in r["cases"][0]["stderr"] and "_input" not in r["cases"][0]["stderr"], r)
+r = code("python", "def f(:\n    pass", [""])
+check("python: a syntax error is reported as one", r["cases"][0]["status"] == "RUNTIME_ERROR" and "SyntaxError" in r["cases"][0]["stderr"] and "main.py" in r["cases"][0]["stderr"], r)
+r = code("python", "import sys\nif __name__ == '__main__':\n    print(input())\n    sys.exit(3)", ["hello"])
+check("python: __main__, stdout and exit codes behave as usual", r["cases"][0]["stdout"].strip() == "hello" and r["cases"][0]["exitCode"] == 3, r)
+r = code("python", "a = input()\nb = input()\nprint(a, b)", ["only one line"])
+check("python: reading past the end of the input is an EOFError on the student's line", "EOFError" in r["cases"][0]["stderr"] and "line 2" in r["cases"][0]["stderr"], r)
 r = code("python", "print(1/0)", [""])
 check("a crash is a runtime error with its message", statuses(r) == ["RUNTIME_ERROR"] and "ZeroDivisionError" in r["cases"][0]["stderr"], r)
 for language, source in {

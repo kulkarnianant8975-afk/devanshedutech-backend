@@ -230,6 +230,24 @@ public class StaffController {
         return obj("attemptId", id, "requeued", jobWorker.requeue(id));
     }
 
+    /**
+     * Marks every program, query and notebook of a test again, for all students who have
+     * finished it. For use after the checker has been corrected; hand-given marks are kept.
+     */
+    @PostMapping("/tests/{id}/remark-labs")
+    public Map<String, Object> remarkLabs(@PathVariable String id, Authentication auth, HttpServletRequest request) {
+        Assessment t = testFor(auth, Permission.ASSESSMENT_GRADE, id);
+        User actor = access.requireCourse(auth, Permission.ASSESSMENT_GRADE, t.getCourseId());
+        int students = 0, answersQueued = 0;
+        for (Attempt a : attempts.findByTestId(id)) {
+            int n = jobWorker.remark(a.getId());
+            if (n > 0) students++;
+            answersQueued += n;
+        }
+        log(actor, "LABS_REMARKED", "ASSESSMENT", id, answersQueued + " answer(s) of " + students + " student(s) queued to be marked again", request);
+        return obj("students", students, "answers", answersQueued);
+    }
+
     private boolean accessCan(Authentication auth, Permission p) {
         try {
             access.requireStaff(auth, p);

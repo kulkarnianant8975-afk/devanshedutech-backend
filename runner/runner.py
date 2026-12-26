@@ -45,13 +45,44 @@ PG_DSN = os.environ.get("SANDBOX_PG_DSN", "")           # admin DSN of the sandb
 SLOTS = threading.BoundedSemaphore(CONCURRENCY)
 
 LANGUAGES = {
-    "python":     {"file": "main.py",   "compile": None,                                                   "run": ["python3", "main.py"], "probe": "python3"},
+    "python":     {"file": "main.py",   "compile": None,                                                   "run": ["python3", "/work/.launch.py"], "probe": "python3"},
     "javascript": {"file": "main.js",   "compile": None,                                                   "run": ["node", "main.js"],    "probe": "node"},
     "java":       {"file": "Main.java", "compile": ["javac", "-J-Xmx192m", "Main.java"],                  "run": ["java", "-Xmx160m", "-Xss16m", "Main"], "probe": "javac"},
     "c":          {"file": "main.c",    "compile": ["gcc", "-O2", "-o", "main", "main.c", "-lm"],         "run": ["./main"],             "probe": "gcc"},
     "cpp":        {"file": "main.cpp",  "compile": ["g++", "-O2", "-std=c++17", "-o", "main", "main.cpp"], "run": ["./main"],             "probe": "g++"},
 }
 AVAILABLE = {"languages": [], "sql": False, "ds": False, "problems": []}
+
+# How a Python answer is started. Beginners are taught input("Enter a number: "), and Python
+# prints those words to the output when the input does not come from a keyboard, so a correct
+# program failed every test over its own prompts. Here the words inside input(...) are not
+# printed. Everything else is Python as usual, and an error still points at the student's own
+# line in main.py, without the frames of this launcher.
+PY_LAUNCHER = r'''
+import builtins, sys, traceback
+_read = builtins.input
+def _input(prompt=""):
+    return _read()
+builtins.input = _input
+_path = "/work/main.py"
+sys.argv = [_path]
+try:
+    with open(_path, encoding="utf-8") as _f:
+        _code = compile(_f.read(), _path, "exec")
+    exec(_code, {"__name__": "__main__", "__file__": _path, "__builtins__": builtins})
+except SystemExit:
+    raise
+except BaseException as _e:
+    _frames = [f for f in traceback.extract_tb(_e.__traceback__) if f.filename == _path]
+    try:
+        sys.stdout.flush()
+    except Exception:
+        pass
+    if _frames:
+        sys.stderr.write("Traceback (most recent call last):\n" + "".join(traceback.format_list(_frames)))
+    sys.stderr.write("".join(traceback.format_exception_only(type(_e), _e)))
+    sys.exit(1)
+'''
 
 
 def log(*parts):
@@ -192,6 +223,10 @@ def run_code(job):
             put = exec_capped(name, ["sh", "-c", f"cat > /work/{spec['file']}"], source.encode(), 10)
             if put["code"] != 0:
                 return {"status": "ERROR", "message": "could not load the program into the sandbox"}
+            if language == "python":
+                put = exec_capped(name, ["sh", "-c", "cat > /work/.launch.py"], PY_LAUNCHER.encode(), 10)
+                if put["code"] != 0:
+                    return {"status": "ERROR", "message": "could not load the program into the sandbox"}
             if spec["compile"]:
                 c = exec_capped(name, ["timeout", "-s", "KILL", "25", *spec["compile"]], b"", 30)
                 if c["code"] != 0:

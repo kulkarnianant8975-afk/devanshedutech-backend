@@ -314,6 +314,14 @@ answers were in the question bank, one question at a time.
       correct option marked, the reference program with the tests it is marked on, the correct
       query; a Print button
 - [x] `~/devansh-exams/make_answer_sheet.py` makes the same page as a file from a test file
+- [x] Runner: the words inside Python's `input("...")` are not printed (a small launcher is
+      placed beside `main.py`). In the first live exam a student's otherwise valid habit of
+      writing `input("Enter marks")` would have failed every test. Errors still name the
+      student's own line; five self-test cases cover it
+- [x] `POST /api/portal/admin/tests/{id}/remark-labs` and "Mark programs again" on the results
+      screen: marks every runner-marked answer of the finished attempts again, keeps hand marks
+- [x] Under a Python error, one line saying what it means in plain words; the instructions say
+      how to read the input
 - [ ] NOT LIVE YET: built and pushed on 2026-12-26 while two exams were being sat on live, so
       the release was held back. Deploy as release portal11 when no attempt is in progress
 

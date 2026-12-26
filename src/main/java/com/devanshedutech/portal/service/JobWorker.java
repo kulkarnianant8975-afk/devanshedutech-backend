@@ -224,6 +224,35 @@ public class JobWorker {
         return n;
     }
 
+    /**
+     * Marks every program, query and notebook of one finished attempt again, from what the
+     * student submitted. For use after the checker itself has been corrected. A mark a person
+     * gave by hand is left alone.
+     */
+    public int remark(String attemptId) {
+        int n = 0;
+        Attempt a = attempts.findById(attemptId).orElse(null);
+        if (a == null || a.isInProgress() || Boolean.TRUE.equals(a.getVoided())) return 0;
+        java.util.Set<String> waiting = new java.util.HashSet<>();
+        for (ExecutionJob j : jobs.findByAttemptId(attemptId)) {
+            if ("QUEUED".equals(j.getStatus()) || "RUNNING".equals(j.getStatus())) waiting.add(j.getQuestionId());
+        }
+        for (AttemptAnswer row : answers.findByAttemptId(attemptId)) {
+            if (row.getAutoFeedback() == null || Scoring.REVIEWED.equals(row.getGrading()) || waiting.contains(row.getQuestionId())) continue;
+            if (!row.getAutoFeedback().contains("\"kind\"")) continue;   // only answers the runner marked carry its report
+            row.setGrading(Kinds.GRADING_QUEUED);
+            row.setAwarded(null);
+            row.setGradedHash(null);
+            answers.save(row);
+            jobs.save(ExecutionJob.builder().id(java.util.UUID.randomUUID().toString()).attemptId(attemptId)
+                    .questionId(row.getQuestionId()).status("QUEUED").tries(0)
+                    .nextTryAt(access.clock().instant()).createdAt(access.clock().instant()).build());
+            n++;
+        }
+        if (n > 0) settle(attemptId);
+        return n;
+    }
+
     public Map<String, Object> queueState() {
         return Map.of("queued", jobs.countByStatus("QUEUED"), "running", jobs.countByStatus("RUNNING"),
                 "failed", jobs.countByStatus("FAILED"));
