@@ -9,8 +9,8 @@ www.devanshedutech.com with `PORTAL_ENABLED=true` and the front end built with
 
 | Piece | On the server (`/srv/devanshedutech`) | Undo |
 |---|---|---|
-| Backend | image `devanshedutech-backend:20261226-portal9`, `BACKEND_TAG` in `.env` | `backups/pre-20261226-portal9/rollback.sh` (one release back; not while a "solve any N" exam is open); `backups/pre-20261224-portal4/rollback.sh` (two back); `backups/pre-20261224-portal3/rollback.sh` (two back); `backups/pre-20261224-portal2/rollback.sh` (back to the first portal release); `backups/pre-20261224-portal/rollback.sh` (back to before the portal) |
-| Front end | `frontend/releases/20261226-portal9` | same scripts; `backups/pre-fe-20261224-portal/rollback.sh` for before the portal |
+| Backend | image `devanshedutech-backend:20261226-portal10`, `BACKEND_TAG` in `.env` | `backups/pre-20261226-portal10/rollback.sh` (one release back; not while an exam is open); `backups/pre-20261224-portal4/rollback.sh` (two back); `backups/pre-20261224-portal3/rollback.sh` (two back); `backups/pre-20261224-portal2/rollback.sh` (back to the first portal release); `backups/pre-20261224-portal/rollback.sh` (back to before the portal) |
+| Front end | `frontend/releases/20261226-portal10` | same scripts; `backups/pre-fe-20261224-portal/rollback.sh` for before the portal |
 | Runner | `runner/` (compose project `devansh-runner`, with `docker-compose.server.yml`) | `docker compose -f docker-compose.yml -f docker-compose.server.yml down` there |
 | Database | 22 `portal_*` tables added (files handed in live in the `media` volume under `portal-work/`, not in the database dump); dumps from before each release in `backups/pre-20261224-portal*/database.dump` | `deploy/portal-drop.sql` |
 
@@ -298,6 +298,9 @@ start the exam."
       batches ticked, the third batch's student does not see the exam, paste is refused
 - [ ] Tab switching cannot be prevented by a web page, only recorded; the limit stays at 5
       leaves (owner's decision of 24 Dec). One combined rank list across batches is not built
+
+Live since 2026-12-26 (release portal10): site, portal and admin answer (also at /Admin), 0 errors
+after start. The deploy command now refuses to run while any attempt is in progress.
 
 ## Routes
 
