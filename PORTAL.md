@@ -9,10 +9,10 @@ www.devanshedutech.com with `PORTAL_ENABLED=true` and the front end built with
 
 | Piece | On the server (`/srv/devanshedutech`) | Undo |
 |---|---|---|
-| Backend | image `devanshedutech-backend:20261226-portal10`, `BACKEND_TAG` in `.env` | `backups/pre-20261226-portal10/rollback.sh` (one release back; not while an exam is open); `backups/pre-20261224-portal4/rollback.sh` (two back); `backups/pre-20261224-portal3/rollback.sh` (two back); `backups/pre-20261224-portal2/rollback.sh` (back to the first portal release); `backups/pre-20261224-portal/rollback.sh` (back to before the portal) |
-| Front end | `frontend/releases/20261226-portal10` | same scripts; `backups/pre-fe-20261224-portal/rollback.sh` for before the portal |
+| Backend | image `devanshedutech-backend:20261226-portal12`, `BACKEND_TAG` in `.env` | `backups/pre-20261226-portal12/rollback.sh` (back to portal10, runner included; not while an exam is open); `backups/pre-20261224-portal4/rollback.sh` (two back); `backups/pre-20261224-portal3/rollback.sh` (two back); `backups/pre-20261224-portal2/rollback.sh` (back to the first portal release); `backups/pre-20261224-portal/rollback.sh` (back to before the portal) |
+| Front end | `frontend/releases/20261226-portal12` | same scripts; `backups/pre-fe-20261224-portal/rollback.sh` for before the portal |
 | Runner | `runner/` (compose project `devansh-runner`, with `docker-compose.server.yml`) | `docker compose -f docker-compose.yml -f docker-compose.server.yml down` there |
-| Database | 22 `portal_*` tables added (files handed in live in the `media` volume under `portal-work/`, not in the database dump); dumps from before each release in `backups/pre-20261224-portal*/database.dump` | `deploy/portal-drop.sql` |
+| Database | 23 `portal_*` tables added (files handed in and camera photos live in the `media` volume under `portal-work/` and `portal-camera/`, not in the database dump); dumps from before each release in `backups/pre-20261224-portal*/database.dump` | `deploy/portal-drop.sql` |
 
 Content on live, added at start-up by `PORTAL_INSTALL_PACKS` (through the ordinary test builder):
 - **Sample tests** in Full Stack Python Development (course `3`): practice, quiz, coding and SQL lab.
@@ -331,8 +331,8 @@ answers were in the question bank, one question at a time.
       use for 2 seconds or more; a shorter flicker stays WINDOW_BLUR and is never counted.
       Owner's decision of 26 Dec 2026, after students switched windows unseen in the first live
       exam. This replaces the earlier default that a focus event alone never counts
-- [ ] NOT LIVE YET: built and pushed on 2026-12-26 while two exams were being sat on live, so
-      the release was held back. Deploy as release portal11 when no attempt is in progress
+- [x] Held back while two exams were being sat on live (26 Dec, until 16:40), then released
+      together with phase 12 as release portal12
 
 ### Phase 12 — exams watched by the student's own camera (2026-12-26, owner's request)
 
@@ -367,6 +367,11 @@ switches it on: it is off unless ticked, never used for practice, and needs the 
       phone, empty seat and second person each warned and photographed on time
 - [ ] NOT judged in the real lab: lighting, camera angle and old computers. Needs a trial with
       a few students before it is relied on. A phone held below the camera cannot be seen
+
+Live since 2026-12-26 17:00 (release portal12, with phase 11 and the runner change): runner
+self-test 54 ok on the server, backend healthy and reaching the runner, the camera model and
+its WebAssembly are served (application/wasm), 0 errors after start. Database: 23 `portal_*`
+tables. The deploy refuses to run while any attempt is in progress.
 
 ## Routes
 
