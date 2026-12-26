@@ -123,6 +123,23 @@ public final class Scoring {
         return new Total(score, max, percent, passed, pending);
     }
 
+    /**
+     * The marks that count in a "solve any N" section: the N best, so solving a fourth problem
+     * can only help. With {@code best} 0 every mark counts. Marks still waiting (queued, or for
+     * a person to check) stay in, so the result is not called final early.
+     */
+    public static List<Mark> counted(List<Mark> section, int best) {
+        if (best <= 0 || best >= section.size()) return section;
+        List<Mark> sorted = new java.util.ArrayList<>(section);
+        sorted.sort((a, b) -> Double.compare(b.awarded(), a.awarded()));
+        List<Mark> out = new java.util.ArrayList<>(sorted.subList(0, best));
+        for (Mark m : sorted.subList(best, sorted.size())) {
+            // Left out of the total, but its "not finished yet" state still has to be seen.
+            if (NEEDS_REVIEW.equals(m.grading()) || Kinds.GRADING_QUEUED.equals(m.grading())) out.add(new Mark(0, 0, m.grading(), null, m.attempted()));
+        }
+        return out;
+    }
+
     public static double round(double value) {
         return BigDecimal.valueOf(value).setScale(2, RoundingMode.HALF_UP).doubleValue();
     }

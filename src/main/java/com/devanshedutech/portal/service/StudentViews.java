@@ -295,10 +295,12 @@ public class StudentViews {
                 negative |= item.negative() != null && item.negative() > 0;
                 n++;
             }
+            // A "solve any N" section is worth N questions, not all of them.
+            if (s.best() > 0 && n > 0) marks = marks / n * s.best();
             total += marks;
             count += n;
             sections.add(obj("title", s.title(), "questions", n, "marks", Scoring.round(marks),
-                    "mandatory", Boolean.TRUE.equals(s.mandatory())));
+                    "mandatory", Boolean.TRUE.equals(s.mandatory()), "countBest", s.best() == 0 ? null : s.best()));
         }
         Map<String, Object> card = testCard(t, e, mine, exempt);
         card.putAll(obj(
@@ -437,8 +439,15 @@ public class StudentViews {
                                 "tolerance", key.tolerance(), "accepted", key.accepted()) : null,
                         "explanation", solutions && key != null ? key.explanation() : null));
             }
+            if (s.best() > 0) {
+                // Only the best answers count, as in the total.
+                List<Double> each = s.questions().stream().map(q -> { AttemptAnswer r = rows.get(q.id()); return r == null || r.getAwarded() == null ? 0.0 : r.getAwarded(); })
+                        .sorted(java.util.Comparator.reverseOrder()).toList();
+                got = each.subList(0, s.best()).stream().mapToDouble(Double::doubleValue).sum();
+                max = max / s.questions().size() * s.best();
+            }
             sections.add(obj("title", s.title(), "awarded", Scoring.round(got), "max", Scoring.round(max),
-                    "seconds", timeSpent.get(s.id()), "questions", qs));
+                    "seconds", timeSpent.get(s.id()), "questions", qs, "countBest", s.best() == 0 ? null : s.best()));
         }
         out.put("released", true);
         out.put("score", a.getScore());

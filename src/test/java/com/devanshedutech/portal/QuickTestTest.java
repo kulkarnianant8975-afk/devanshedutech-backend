@@ -9,7 +9,15 @@ import com.devanshedutech.portal.repo.QuestionRepository;
 import com.devanshedutech.portal.repo.TestSeriesRepository;
 import com.devanshedutech.portal.service.QuickTest;
 import com.devanshedutech.portal.service.TestBuilder;
+import com.devanshedutech.model.Lead;
+import com.devanshedutech.model.User;
+import com.devanshedutech.model.crm.Stage;
+import com.devanshedutech.portal.model.Attempt;
+import com.devanshedutech.portal.service.AttemptService;
+import com.devanshedutech.portal.service.StudentAccounts;
+import com.devanshedutech.portal.service.StudentViews;
 import com.devanshedutech.repository.CourseRepository;
+import com.devanshedutech.repository.LeadRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -34,6 +42,19 @@ class QuickTestTest {
     @Autowired QuestionRepository questions;
     @Autowired AssessmentRepository tests;
     @Autowired TestSeriesRepository seriesRepo;
+    @Autowired AttemptService attemptService;
+    @Autowired StudentAccounts accounts;
+    @Autowired StudentViews views;
+    @Autowired LeadRepository leads;
+    static long phone = 7300000000L + (System.nanoTime() % 90000000L);
+
+    User student(String name) {
+        Lead lead = leads.save(Lead.builder().id(UUID.randomUUID().toString()).fullName(name)
+                .mobileNumber(String.valueOf(phone++)).stage(Stage.ENROLLED).courseId(course.getId()).build());
+        User u = accounts.createFromLead(lead.getId(), null, staffId).user();
+        accounts.enrol(u.getId(), course.getId(), null, "PAID", "ACTIVE", null, staffId);
+        return u;
+    }
 
     final String staffId = "staff-" + UUID.randomUUID();
     Course course;
@@ -138,5 +159,59 @@ class QuickTestTest {
         assertEquals("college", sets.get(0).id());
         assertEquals(2, sets.get(0).fixtures().size(), "a second set of rows guards against made-to-fit answers");
         assertNotEquals(sets.get(0).fixtures().get(0).setup(), sets.get(0).fixtures().get(1).setup());
+    }
+
+    @Test
+    @DisplayName("a paper in parts: in a 'solve any 2 of 3' part only the two best answers count, and it is worth two questions")
+    void solveAnyTwo() {
+        var parts = List.of(
+                new QuickTest.Part("Part A: all compulsory", null, List.of(
+                        choice("A1?", List.of("yes", "no"), List.of("a"), 1), choice("A2?", List.of("yes", "no"), List.of("a"), 1))),
+                new QuickTest.Part("Part B: solve any 2", 2, List.of(
+                        choice("B1?", List.of("yes", "no"), List.of("a"), 5), choice("B2?", List.of("yes", "no"), List.of("a"), 5),
+                        choice("B3?", List.of("yes", "no"), List.of("a"), 5))));
+        QuickTest.Made made = quick.make(new QuickTest.Input(course.getId(), null, null, "Paper in parts", "PRACTICE", 30, null, null, true, null,
+                parts, "Basics", false, false, 50.0), staffId);
+        assertEquals(5, made.questions());
+        assertEquals(12.0, made.marks(), "2 + two of the three fives");
+        Assessment t = tests.findById(made.testId()).orElseThrow();
+        assertEquals(50.0, builder.configOf(t).passPercentOr(40));
+        assertEquals("Basics", builder.configOf(t).syllabus());
+
+        java.util.function.BiFunction<User, List<String>, Attempt> sit = (who, rightOnes) -> {
+            Attempt a = attemptService.start(who, t.getId(), false).attempt();
+            List<AttemptService.SaveItem> saved = new java.util.ArrayList<>();
+            for (var q : attemptService.frozenOf(a).allQuestions()) {
+                if (rightOnes.contains("skip:" + q.body().prompt())) continue;
+                String pick = rightOnes.contains(q.body().prompt()) ? "a" : "b";
+                saved.add(new AttemptService.SaveItem(q.id(), 1, new Paper.Response(List.of(pick), null, null), false, true));
+            }
+            attemptService.save(who, a.getId(), a.getLeaseId(), saved);
+            return attemptService.submit(who, a.getId(), a.getLeaseId());
+        };
+        // All three of part B right: still only two count.
+        Attempt all = sit.apply(student("Asha"), List.of("A1?", "A2?", "B1?", "B2?", "B3?"));
+        assertEquals(12.0, all.getMaxScore());
+        assertEquals(12.0, all.getScore());
+        assertEquals(100.0, all.getPercent());
+        // Two right and one wrong in part B: the wrong one is the one left out.
+        Attempt two = sit.apply(student("Bala"), List.of("A1?", "B1?", "B3?"));
+        assertEquals(11.0, two.getScore());
+        assertEquals(12.0, two.getMaxScore());
+        // One right, two not tried: 5 of the 10.
+        Attempt one = sit.apply(student("Chitra"), List.of("A1?", "A2?", "B2?", "skip:B1?", "skip:B3?"));
+        assertEquals(7.0, one.getScore());
+        assertEquals(true, one.getPassed(), "7 of 12 is above the 50% pass mark");
+
+        @SuppressWarnings("unchecked")
+        var shown = (List<java.util.Map<String, Object>>) views.testDetails(student("Dev"), t.getId()).get("sections");
+        assertEquals(10.0, shown.get(1).get("marks"), "the part is shown as worth two questions");
+        assertEquals(2, shown.get(1).get("countBest"));
+
+        // The number that count must fit the part, and the marks in it must be equal.
+        var bad = assertThrows(ResponseStatusException.class, () -> quick.make(new QuickTest.Input(course.getId(), null, null, "Uneven", "PRACTICE", 30, null, null, true, null,
+                List.of(new QuickTest.Part("Any 1", 1, List.of(choice("X?", List.of("y", "n"), List.of("a"), 2), choice("Y?", List.of("y", "n"), List.of("a"), 3)))),
+                null, false, false, null), staffId));
+        assertTrue(bad.getReason().contains("same marks"), bad.getReason());
     }
 }

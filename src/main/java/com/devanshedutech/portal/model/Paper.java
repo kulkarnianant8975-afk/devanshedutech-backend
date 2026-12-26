@@ -88,7 +88,22 @@ public final class Paper {
     /** One question placed in a test, with what it is worth there. */
     public record Item(String questionId, Double marks, Double negative, String partial) {}
 
-    public record Section(String id, String title, Integer timeLimitSeconds, Boolean mandatory, List<Item> items) {}
+    /**
+     * @param countBest for a "solve any N" section: only the N best answers count, and the
+     *                  section is worth N questions. Null or 0 means every question counts.
+     */
+    public record Section(String id, String title, Integer timeLimitSeconds, Boolean mandatory, List<Item> items, Integer countBest) {
+
+        public Section(String id, String title, Integer timeLimitSeconds, Boolean mandatory, List<Item> items) {
+            this(id, title, timeLimitSeconds, mandatory, items, null);
+        }
+
+        /** How many answers count, or 0 when all of them do. */
+        public int best() {
+            int n = items == null ? 0 : items.size();
+            return countBest == null || countBest <= 0 || countBest >= n ? 0 : countBest;
+        }
+    }
 
     /** How an instructor set a test up. */
     public record Config(String syllabus, String allowedTools, String integrityRules,
@@ -142,7 +157,18 @@ public final class Paper {
                                  Body body, double marks, double negative, String partial) {}
 
     public record FrozenSection(String id, String title, Integer timeLimitSeconds, boolean mandatory,
-                                List<FrozenQuestion> questions) {}
+                                List<FrozenQuestion> questions, Integer countBest) {
+
+        public FrozenSection(String id, String title, Integer timeLimitSeconds, boolean mandatory, List<FrozenQuestion> questions) {
+            this(id, title, timeLimitSeconds, mandatory, questions, null);
+        }
+
+        /** How many answers count, or 0 when all of them do. */
+        public int best() {
+            int n = questions == null ? 0 : questions.size();
+            return countBest == null || countBest <= 0 || countBest >= n ? 0 : countBest;
+        }
+    }
 
     /** The paper exactly as one student sees it, in their order. */
     public record Frozen(String testId, int testVersion, List<FrozenSection> sections) {

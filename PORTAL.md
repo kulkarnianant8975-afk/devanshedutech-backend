@@ -248,6 +248,31 @@ Live since 2026-12-25 (release portal8): site, portal and admin answer, 0 errors
 student is refused all three teacher tools (403); the live runner reports SQL and five
 languages. No test was made on live by me: the first real one will be the owner's.
 
+### Phase 9 — papers in parts, "solve any N", ready-made test files (2026-12-26, owner's request)
+
+Owner asked for one exam for the Data Science and Analytics batches: 20 Python MCQ, 5 programs
+(solve any 3), 10 SQL queries and 10 SQL MCQ, with no joins, HAVING, single-row functions or
+subqueries.
+
+- [x] `Paper.Section.countBest`: in a "solve any N" section only the N best answers count and
+      the section is worth N questions (`Scoring.counted`; marks in it must be equal). Frozen
+      into each attempt, used at submit and at retotal, shown on the test page, in the exam and
+      on the result
+- [x] `QuickTest`: a paper in parts (`sections`), shuffle flags, pass mark, syllabus, optional
+      opening time; a mixed paper in parts is saved as kind SECTIONAL
+- [x] Admin → Tests → "Use a ready-made test file": choose a .json file, see what is in it,
+      set time, batch, start and closing time, give it. The file is `QuickTest.Input` without
+      the course. Lab questions are verified by the runner on the way in, as always
+- [x] The exam itself is NOT in this repository (it holds every answer, and the repository is
+      public). It is built on the owner's machine by `~/devansh-exams/python-sql-2026-12/build.py`
+      into `~/Downloads/devansh-exams/python-sql-exam.json`; expected program outputs come from
+      running the reference programs, and every "what does this print" MCQ is run to prove its key
+- [x] `QuickTestTest.solveAnyTwo`; full suite 603 passing; the exam file imported locally in 6 s
+      (15 lab questions verified); three test students sat it: all right 100/100, mixed 50/100,
+      all five programs and nothing else 30/100
+- [ ] Not built: the one-page New test cannot make parts or "solve any N" (use a file or the
+      full form)
+
 ## Routes
 
 Student: `/portal` (dashboard), `/portal/login?next=…`, `/portal/course/:idOrSlug`,

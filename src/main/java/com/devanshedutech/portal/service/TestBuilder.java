@@ -402,6 +402,13 @@ public class TestBuilder {
         for (Paper.Section section : config.sectionsOrEmpty()) {
             List<Paper.Item> items = section.items() == null ? List.of() : section.items();
             if (items.isEmpty()) out.add("Section \"" + label(section) + "\" has no questions.");
+            if (section.countBest() != null && section.countBest() != 0) {
+                if (section.countBest() < 1 || section.countBest() > items.size()) {
+                    out.add("Section \"" + label(section) + "\": the number of answers that count must be between 1 and its " + items.size() + " questions.");
+                } else if (items.stream().map(x -> x.marks() == null ? -1.0 : x.marks()).distinct().count() > 1) {
+                    out.add("Section \"" + label(section) + "\": when only the best answers count, every question in it needs the same marks.");
+                }
+            }
             for (Paper.Item item : items) {
                 count++;
                 if (!seen.add(item.questionId())) out.add("A question is in the test twice.");

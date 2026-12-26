@@ -349,7 +349,7 @@ public class AttemptService {
             }
             if (Boolean.TRUE.equals(config.shuffleQuestions())) Collections.shuffle(out, shuffle);
             sections.add(new Paper.FrozenSection(section.id() == null ? UUID.randomUUID().toString() : section.id(),
-                    section.title(), section.timeLimitSeconds(), Boolean.TRUE.equals(section.mandatory()), out));
+                    section.title(), section.timeLimitSeconds(), Boolean.TRUE.equals(section.mandatory()), out, section.best() == 0 ? null : section.best()));
         }
         return new Paper.Frozen(t.getId(), t.getVersion(), sections);
     }
@@ -659,7 +659,9 @@ public class AttemptService {
         Map<String, AttemptAnswer> rows = answers.findByAttemptId(a.getId()).stream()
                 .collect(Collectors.toMap(AttemptAnswer::getQuestionId, x -> x));
         List<Scoring.Mark> marks = new ArrayList<>();
-        for (Paper.FrozenQuestion q : frozenOf(a).allQuestions()) {
+        for (Paper.FrozenSection section : frozenOf(a).sections()) {
+          List<Scoring.Mark> inSection = new ArrayList<>();
+          for (Paper.FrozenQuestion q : section.questions()) {
             AttemptAnswer row = rows.get(q.id());
             if (row == null) {
                 row = AttemptAnswer.builder().id(UUID.randomUUID().toString()).attemptId(a.getId())
@@ -667,11 +669,11 @@ public class AttemptService {
             }
             if (Scoring.REVIEWED.equals(row.getGrading())) {
                 // A person's mark stands until a person changes it.
-                marks.add(new Scoring.Mark(row.getAwarded() == null ? 0 : row.getAwarded(), q.marks(), Scoring.REVIEWED, null, true));
+                inSection.add(new Scoring.Mark(row.getAwarded() == null ? 0 : row.getAwarded(), q.marks(), Scoring.REVIEWED, null, true));
                 continue;
             }
             if (Kinds.LAB_TYPES.contains(q.type())) {
-                marks.add(queueLab(a, q, row));
+                inSection.add(queueLab(a, q, row));
                 continue;
             }
             Scoring.Mark m = Scoring.mark(q, keys.get(q.id()), Json.read(row.getResponse(), Paper.Response.class));
@@ -679,7 +681,9 @@ public class AttemptService {
             row.setMaxMarks(m.max());
             row.setGrading(m.grading());
             answers.save(row);
-            marks.add(m);
+            inSection.add(m);
+          }
+          marks.addAll(Scoring.counted(inSection, section.best()));
         }
         boolean queued = marks.stream().anyMatch(m -> Kinds.GRADING_QUEUED.equals(m.grading()));
         applyTotal(a, Scoring.total(marks, config.passPercentOr(40), config.floor()), queued);
@@ -820,10 +824,14 @@ public class AttemptService {
         Map<String, AttemptAnswer> rows = answers.findByAttemptId(a.getId()).stream()
                 .collect(Collectors.toMap(AttemptAnswer::getQuestionId, x -> x));
         List<Scoring.Mark> marks = new ArrayList<>();
-        for (Paper.FrozenQuestion q : frozenOf(a).allQuestions()) {
-            AttemptAnswer row = rows.get(q.id());
-            marks.add(new Scoring.Mark(row == null || row.getAwarded() == null ? 0 : row.getAwarded(), q.marks(),
-                    row == null || row.getGrading() == null ? Scoring.AUTO : row.getGrading(), null, row != null));
+        for (Paper.FrozenSection section : frozenOf(a).sections()) {
+            List<Scoring.Mark> inSection = new ArrayList<>();
+            for (Paper.FrozenQuestion q : section.questions()) {
+                AttemptAnswer row = rows.get(q.id());
+                inSection.add(new Scoring.Mark(row == null || row.getAwarded() == null ? 0 : row.getAwarded(), q.marks(),
+                        row == null || row.getGrading() == null ? Scoring.AUTO : row.getGrading(), null, row != null));
+            }
+            marks.addAll(Scoring.counted(inSection, section.best()));
         }
         boolean queued = marks.stream().anyMatch(m -> Kinds.GRADING_QUEUED.equals(m.grading()));
         applyTotal(a, Scoring.total(marks, config.passPercentOr(40), config.floor()), queued);

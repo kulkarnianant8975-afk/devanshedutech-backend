@@ -65,8 +65,30 @@ public class QuickTest {
     public record Item(String questionId, NewQuestion create, Double marks) {}
 
     /** @param mode PRACTICE (several tries, results at once) or EXAM (leaving the page is recorded; needs a closing time) */
+    /** One part of a paper. {@code countBest} makes it "solve any N": only the N best answers count. */
+    public record Part(String title, Integer countBest, List<Item> questions) {}
+
+    /**
+     * @param questions the questions, for a paper in one part; or
+     * @param sections  the parts of a longer paper (then {@code questions} is not used)
+     * @param syllabus  what the paper covers, shown to the student before starting
+     */
     public record Input(String courseId, String seriesId, String batchId, String title, String mode, Integer minutes,
-                        Integer attempts, Instant closesAt, Boolean publish, List<Item> questions) {}
+                        Integer attempts, Instant closesAt, Boolean publish, List<Item> questions,
+                        List<Part> sections, String syllabus, Boolean shuffleQuestions, Boolean shuffleOptions, Double passPercent,
+                        Instant opensAt) {
+
+        public Input(String courseId, String seriesId, String batchId, String title, String mode, Integer minutes,
+                     Integer attempts, Instant closesAt, Boolean publish, List<Item> questions) {
+            this(courseId, seriesId, batchId, title, mode, minutes, attempts, closesAt, publish, questions, null, null, null, null, null, null);
+        }
+
+        public Input(String courseId, String seriesId, String batchId, String title, String mode, Integer minutes,
+                     Integer attempts, Instant closesAt, Boolean publish, List<Item> questions,
+                     List<Part> sections, String syllabus, Boolean shuffleQuestions, Boolean shuffleOptions, Double passPercent) {
+            this(courseId, seriesId, batchId, title, mode, minutes, attempts, closesAt, publish, questions, sections, syllabus, shuffleQuestions, shuffleOptions, passPercent, null);
+        }
+    }
 
     public record Made(String testId, String title, String status, int questions, double marks) {}
 
@@ -100,22 +122,38 @@ public class QuickTest {
         if (minutes < 1 || minutes > 600) throw bad("The time must be between 1 and 600 minutes.");
         int attempts = in.attempts() == null ? (practice ? 3 : 1) : in.attempts();
         if (attempts < 1 || attempts > 50) throw bad("The number of tries must be between 1 and 50.");
-        List<Item> items = in.questions() == null ? List.of() : in.questions();
+        List<Part> parts = in.sections() != null && !in.sections().isEmpty() ? in.sections()
+                : List.of(new Part("Questions", null, in.questions() == null ? List.of() : in.questions()));
+        List<Item> items = new ArrayList<>();
+        if (parts.size() == 1 && (parts.get(0).questions() == null || parts.get(0).questions().isEmpty())) throw bad("Add at least one question.");
+        for (Part part : parts) {
+            if (part.questions() == null || part.questions().isEmpty()) throw bad("The part \"" + part.title() + "\" has no questions.");
+            items.addAll(part.questions());
+        }
         if (items.isEmpty()) throw bad("Add at least one question.");
         if (items.size() > 200) throw bad("A test can hold up to 200 questions.");
+        double pass = in.passPercent() == null ? 40.0 : in.passPercent();
+        if (pass < 0 || pass > 100) throw bad("The pass mark must be between 0 and 100 percent.");
         boolean publish = Boolean.TRUE.equals(in.publish());
         if (!practice && publish && (in.closesAt() == null || !in.closesAt().isAfter(Instant.now()))) {
             throw bad("An exam needs a closing time in the future, so that it can be ranked when it ends.");
         }
+        if (in.opensAt() != null && in.closesAt() != null && !in.closesAt().isAfter(in.opensAt())) {
+            throw bad("The closing time must be after the time students can start.");
+        }
         String batchId = in.batchId() == null || in.batchId().isBlank() ? null : in.batchId();
 
         return tx.execute(status -> {
-            List<Paper.Item> paper = new ArrayList<>();
+            List<Paper.Section> sections = new ArrayList<>();
             List<String> types = new ArrayList<>();
             double total = 0;
-            for (int i = 0; i < items.size(); i++) {
-                Item item = items.get(i);
-                String label = "Question " + (i + 1) + ": ";
+            int number = 0, count = 0;
+            for (int p = 0; p < parts.size(); p++) {
+              Part part = parts.get(p);
+              List<Paper.Item> paper = new ArrayList<>();
+              double partMarks = 0;
+              for (Item item : part.questions()) {
+                String label = "Question " + (++number) + (parts.size() > 1 ? " (" + part.title() + ")" : "") + ": ";
                 Question q;
                 try {
                     if (item.create() != null) {
@@ -142,8 +180,16 @@ public class QuickTest {
                 if (marks <= 0 || marks > 1000) throw refuse(HttpStatus.CONFLICT, label + "marks must be more than 0.");
                 paper.add(new Paper.Item(q.getId(), marks, 0.0, null));
                 types.add(q.getType());
-                total += marks;
+                partMarks += marks;
+                count++;
+              }
+              Paper.Section section = new Paper.Section("s" + (p + 1), part.title() == null || part.title().isBlank() ? "Part " + (p + 1) : part.title().trim(),
+                      null, true, paper, part.countBest());
+              // A "solve any N" part is worth N questions.
+              total += section.best() > 0 ? partMarks / paper.size() * section.best() : partMarks;
+              sections.add(section);
             }
+            final int questionCount = count;
 
             TestSeries series;
             if (in.seriesId() != null && !in.seriesId().isBlank()) {
@@ -156,13 +202,16 @@ public class QuickTest {
                         .orElseGet(() -> builder.saveSeries(null, new TestBuilder.SeriesInput(in.courseId(), batchId, SERIES_TITLE,
                                 "Tests and practice set by your teacher.", null, null, "MEDIUM", "PUBLISHED"), by));
             }
-            Paper.Config config = new Paper.Config(null, practice ? "Your notes. This is practice." : null, null, 40.0, practice ? "BEST" : "FIRST",
-                    false, false, 3, false, true, true, List.of(new Paper.Section("s1", "Questions", null, true, paper)));
-            Assessment t = builder.saveTest(null, new TestBuilder.TestInput(series.getId(), in.title().trim(), kindOf(types, practice),
-                    practice ? "PRACTICE" : "STANDARD", null, practice ? null : in.closesAt(), minutes * 60, attempts, null, 1.0,
+            Paper.Config config = new Paper.Config(in.syllabus() == null || in.syllabus().isBlank() ? null : in.syllabus().trim(),
+                    practice ? "Your notes. This is practice." : null, null, pass, practice ? "BEST" : "FIRST",
+                    Boolean.TRUE.equals(in.shuffleQuestions()), Boolean.TRUE.equals(in.shuffleOptions()), 3, false, true, true, sections);
+            // A paper in several parts that mixes kinds of question is a sectional test.
+            String kind = sections.size() > 1 && types.stream().distinct().count() > 1 ? "SECTIONAL" : kindOf(types, practice);
+            Assessment t = builder.saveTest(null, new TestBuilder.TestInput(series.getId(), in.title().trim(), kind,
+                    practice ? "PRACTICE" : "STANDARD", in.opensAt(), practice ? null : in.closesAt(), minutes * 60, attempts, null, 1.0,
                     !practice, false, config), by);
             if (publish) t = builder.publish(t.getId());
-            return new Made(t.getId(), t.getTitle(), t.getStatus(), paper.size(), total);
+            return new Made(t.getId(), t.getTitle(), t.getStatus(), questionCount, Scoring.round(total));
         });
     }
 
