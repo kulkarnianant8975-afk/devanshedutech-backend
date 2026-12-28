@@ -9,8 +9,8 @@ www.devanshedutech.com with `PORTAL_ENABLED=true` and the front end built with
 
 | Piece | On the server (`/srv/devanshedutech`) | Undo |
 |---|---|---|
-| Backend | image `devanshedutech-backend:20261226-portal13`, `BACKEND_TAG` in `.env` | `backups/pre-20261226-portal13/rollback.sh` (one release back; not while an exam is open); `backups/pre-20261224-portal4/rollback.sh` (two back); `backups/pre-20261224-portal3/rollback.sh` (two back); `backups/pre-20261224-portal2/rollback.sh` (back to the first portal release); `backups/pre-20261224-portal/rollback.sh` (back to before the portal) |
-| Front end | `frontend/releases/20261228-portal14` (front end only: the simpler admin Tests screen; backend stays portal13) | `backups/pre-20261228-portal14/rollback.sh` (front end back to portal13); otherwise the same scripts; `backups/pre-fe-20261224-portal/rollback.sh` for before the portal |
+| Backend | image `devanshedutech-backend:20261228-portal15`, `BACKEND_TAG` in `.env` | `backups/pre-20261228-portal15/rollback.sh` (backend back to portal13 and front end to portal14; tests already given stay); `backups/pre-20261226-portal13/rollback.sh` (to portal12; not while an exam is open); `backups/pre-20261224-portal4/rollback.sh` (two back); `backups/pre-20261224-portal3/rollback.sh` (two back); `backups/pre-20261224-portal2/rollback.sh` (back to the first portal release); `backups/pre-20261224-portal/rollback.sh` (back to before the portal) |
+| Front end | `frontend/releases/20261228-portal15` | `backups/pre-20261228-portal15/rollback.sh` (with the backend, see above); `backups/pre-20261228-portal14/rollback.sh` (front end back to portal13); otherwise the same scripts; `backups/pre-fe-20261224-portal/rollback.sh` for before the portal |
 | Runner | `runner/` (compose project `devansh-runner`, with `docker-compose.server.yml`) | `docker compose -f docker-compose.yml -f docker-compose.server.yml down` there |
 | Database | 23 `portal_*` tables added (files handed in and camera photos live in the `media` volume under `portal-work/` and `portal-camera/`, not in the database dump); dumps from before each release in `backups/pre-20261224-portal*/database.dump` | `deploy/portal-drop.sql` |
 
@@ -389,8 +389,8 @@ wise, also from the student side."
 - [x] Student's result page: the same layout; ranks and topics moved below the answers
 - [x] 608 backend / 208 front-end tests; checked in a browser at desktop and phone width
 
-Release portal15 (built 2026-12-28, see "What is live" for whether it is deployed): **Give to more
-students**. A test that exists can be given to other batches of its course, or to the students of
+Release portal15, live since 2026-12-28 23:05 (site, portal and admin answer, backend reaches the
+runner, 0 errors after start, database backed up first): **Give to more students**. A test that exists can be given to other batches of its course, or to the students of
 another course, from its row in the Tests list, from its own page and from the Edit page. The
 teacher picks the course, ticks the batches (a batch that already has a test of that name is
 greyed out), sets the closing time if it is an exam, and presses one button. Each batch gets its
