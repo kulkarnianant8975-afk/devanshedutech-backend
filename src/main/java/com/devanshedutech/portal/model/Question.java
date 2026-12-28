@@ -67,6 +67,13 @@ public class Question {
     @Column(name = "verify_note", columnDefinition = "TEXT")
     private String verifyNote;
 
+    /**
+     * Set on a copy made when a test is given to another course: the question it was copied from.
+     * Giving the same test to that course again then uses the copy that is already there.
+     */
+    @Column(name = "copied_from_id")
+    private String copiedFromId;
+
     @Column(name = "created_by_id")
     private String createdById;
 

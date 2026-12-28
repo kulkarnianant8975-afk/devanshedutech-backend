@@ -13,4 +13,6 @@ import java.util.Optional;
 public interface QuestionRepository extends JpaRepository<Question, String> {
 
     List<Question> findByCourseIdOrderByUpdatedAtDesc(String courseId);
+
+    List<Question> findByCourseIdAndCopiedFromId(String courseId, String copiedFromId);
 }

@@ -56,6 +56,15 @@ public class QuickTest {
         return refuse(HttpStatus.BAD_REQUEST, message);
     }
 
+    /** The group a teacher's own tests go into: one for each batch of a course, and one for the whole course. Made when first needed. */
+    public TestSeries classTests(String courseId, String batchId, String by) {
+        return seriesRepo.findByCourseIdOrderByCreatedAtAsc(courseId).stream()
+                .filter(s -> SERIES_TITLE.equals(s.getTitle()) && Objects.equals(s.getBatchId(), batchId) && !"ARCHIVED".equals(s.getStatus()))
+                .findFirst()
+                .orElseGet(() -> builder.saveSeries(null, new TestBuilder.SeriesInput(courseId, batchId, SERIES_TITLE,
+                        "Tests and practice set by your teacher.", null, null, "MEDIUM", "PUBLISHED"), by));
+    }
+
     // ------------------------------------------------------------------ making the test
 
     /** A question written on the test screen. */
@@ -234,11 +243,7 @@ public class QuickTest {
                     series = builder.requireSeries(in.seriesId());
                     if (!series.getCourseId().equals(in.courseId())) throw bad("That group of tests belongs to another course.");
                 } else {
-                    series = seriesRepo.findByCourseIdOrderByCreatedAtAsc(in.courseId()).stream()
-                            .filter(s -> SERIES_TITLE.equals(s.getTitle()) && Objects.equals(s.getBatchId(), batchId) && !"ARCHIVED".equals(s.getStatus()))
-                            .findFirst()
-                            .orElseGet(() -> builder.saveSeries(null, new TestBuilder.SeriesInput(in.courseId(), batchId, SERIES_TITLE,
-                                    "Tests and practice set by your teacher.", null, null, "MEDIUM", "PUBLISHED"), by));
+                    series = classTests(in.courseId(), batchId, by);
                 }
                 Assessment t = builder.saveTest(null, new TestBuilder.TestInput(series.getId(), in.title().trim(), kind,
                         practice ? "PRACTICE" : strict ? "STRICT" : "STANDARD", in.opensAt(), practice ? null : in.closesAt(), minutes * 60, attempts, null, 1.0,

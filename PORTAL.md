@@ -389,6 +389,20 @@ wise, also from the student side."
 - [x] Student's result page: the same layout; ranks and topics moved below the answers
 - [x] 608 backend / 208 front-end tests; checked in a browser at desktop and phone width
 
+Release portal15 (built 2026-12-28, see "What is live" for whether it is deployed): **Give to more
+students**. A test that exists can be given to other batches of its course, or to the students of
+another course, from its row in the Tests list, from its own page and from the Edit page. The
+teacher picks the course, ticks the batches (a batch that already has a test of that name is
+greyed out), sets the closing time if it is an exam, and presses one button. Each batch gets its
+own copy with its own results (`TestSharing`, `POST /api/portal/admin/quick/tests/{id}/give`,
+`GiveToMore.tsx`). Inside a course the copies share the questions. For another course the
+questions are copied into that course's bank once (`portal_questions.copied_from_id`, a new
+nullable column added by Hibernate), and giving the test there again reuses them. A test with a
+data project is refused across courses: its dataset belongs to one course. Checked locally:
+613 backend / 214 frontend tests; the 24-query SQL practice was given from the Python demo course
+to the Java one and a student there was marked correctly; a strict exam held by two of three
+batches was given to the third from the Edit page.
+
 Front end release portal14, live since 2026-12-28: the admin Tests screen was rearranged after the
 owner called it confusing. Four tabs (Tests, Daily work, Students, More); Question bank, Data
 projects (Datasets) and Answers to mark (Marking) are under More. The test list is grouped by what
