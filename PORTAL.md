@@ -10,7 +10,7 @@ www.devanshedutech.com with `PORTAL_ENABLED=true` and the front end built with
 | Piece | On the server (`/srv/devanshedutech`) | Undo |
 |---|---|---|
 | Backend | image `devanshedutech-backend:20261226-portal13`, `BACKEND_TAG` in `.env` | `backups/pre-20261226-portal13/rollback.sh` (one release back; not while an exam is open); `backups/pre-20261224-portal4/rollback.sh` (two back); `backups/pre-20261224-portal3/rollback.sh` (two back); `backups/pre-20261224-portal2/rollback.sh` (back to the first portal release); `backups/pre-20261224-portal/rollback.sh` (back to before the portal) |
-| Front end | `frontend/releases/20261226-portal13` | same scripts; `backups/pre-fe-20261224-portal/rollback.sh` for before the portal |
+| Front end | `frontend/releases/20261228-portal14` (front end only: the simpler admin Tests screen; backend stays portal13) | `backups/pre-20261228-portal14/rollback.sh` (front end back to portal13); otherwise the same scripts; `backups/pre-fe-20261224-portal/rollback.sh` for before the portal |
 | Runner | `runner/` (compose project `devansh-runner`, with `docker-compose.server.yml`) | `docker compose -f docker-compose.yml -f docker-compose.server.yml down` there |
 | Database | 23 `portal_*` tables added (files handed in and camera photos live in the `media` volume under `portal-work/` and `portal-camera/`, not in the database dump); dumps from before each release in `backups/pre-20261224-portal*/database.dump` | `deploy/portal-drop.sql` |
 
@@ -388,6 +388,12 @@ wise, also from the student side."
       What is waiting to be marked opens by itself. Needs `parts` in `GET /admin/attempts/{id}`
 - [x] Student's result page: the same layout; ranks and topics moved below the answers
 - [x] 608 backend / 208 front-end tests; checked in a browser at desktop and phone width
+
+Front end release portal14, live since 2026-12-28: the admin Tests screen was rearranged after the
+owner called it confusing. Four tabs (Tests, Daily work, Students, More); Question bank, Data
+projects (Datasets) and Answers to mark (Marking) are under More. The test list is grouped by what
+is to be done next (`stageOf` in `TestsPanel.tsx`), a test's own page shows its three steps and the
+next action. No backend change.
 
 Live since 2026-12-26 17:50 (release portal13): site, portal and admin answer, backend reaches
 the runner, 0 errors after start.
