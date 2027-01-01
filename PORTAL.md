@@ -389,6 +389,21 @@ wise, also from the student side."
 - [x] Student's result page: the same layout; ranks and topics moved below the answers
 - [x] 608 backend / 208 front-end tests; checked in a browser at desktop and phone width
 
+Release portal17 (built 2027-01-01; see "What is live" for whether it is deployed): **Open it
+again**. A closed test can be opened again from its row in the Tests list, from its own page, and
+from "Give to more students" (a batch that already has the test, closed, is listed there with the
+button: that is where the owner got stuck wanting to run the B-50 exam again). The teacher picks
+until when, and who can write: only the students who have not written it (tries stay as they
+were), or everyone (one more try than anybody has used, and `rankingPolicy` becomes BEST so the
+better marks count). `TestOperations.reopen`, `GET /api/portal/admin/tests/{id}/reach`,
+`POST /api/portal/admin/tests/{id}/reopen`, `OpenAgain.tsx`; audit `PORTAL_TEST_OPENED_AGAIN`.
+No database change. In the admin list a re-opened test is "Open" again even if its results were
+released the first time (`stageOf`, `standing`, `statusChip` now look at closed first). Students
+are not messaged. Checked locally: 614 backend / 218 frontend tests; in a browser a batch's
+exam was opened for the 2 students who missed it (one started and handed in, the one who had
+written it was refused), and an exam closed with the button was opened for everyone (second try
+allowed, 2 tries in all).
+
 Release portal15, live since 2026-12-28 23:05 (site, portal and admin answer, backend reaches the
 runner, 0 errors after start, database backed up first): **Give to more students**. A test that exists can be given to other batches of its course, or to the students of
 another course, from its row in the Tests list, from its own page and from the Edit page. The

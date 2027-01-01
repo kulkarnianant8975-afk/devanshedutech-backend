@@ -3,6 +3,7 @@ package com.devanshedutech.portal.service;
 import com.devanshedutech.portal.model.Assessment;
 import com.devanshedutech.portal.model.Attempt;
 import com.devanshedutech.portal.model.Kinds;
+import com.devanshedutech.portal.model.Paper;
 import com.devanshedutech.portal.repo.AssessmentRepository;
 import com.devanshedutech.portal.repo.AttemptRepository;
 import lombok.extern.slf4j.Slf4j;
@@ -14,6 +15,8 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 /** Running a test once it is published: closing it, releasing results, and the background sweep. */
 @Slf4j
@@ -48,6 +51,48 @@ public class TestOperations {
         attemptService.finalizeAllFor(testId);
         t.setStatus("CLOSED");
         if (t.getClosedAt() == null) t.setClosedAt(access.clock().instant());
+        return tests.save(t);
+    }
+
+    /**
+     * Opens a closed test again until {@code closesAt}. Students who have not written it can
+     * write it; those who have keep their marks. With {@code everyone}, each student who has
+     * already written it gets one more try, and the better of their marks counts.
+     */
+    @Transactional
+    public Assessment reopen(String testId, Instant closesAt, boolean everyone) {
+        Assessment t = require(testId);
+        Instant now = access.clock().instant();
+        if ("DRAFT".equals(t.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This test was never given to students. Open it and press \"Finish and give\".");
+        }
+        if (!t.isClosed(now)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This test is open already. To change its closing time, press Edit.");
+        }
+        if (closesAt == null && !t.isPractice()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose until when students can write it.");
+        }
+        if (closesAt != null && !closesAt.isAfter(now)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "That closing time has already passed. Choose a later one.");
+        }
+        // A start time that is still to come would keep it shut; it opens now.
+        if (t.getOpensAt() != null && t.getOpensAt().isAfter(now)) t.setOpensAt(null);
+        if (everyone) {
+            Map<String, Long> tries = attempts.findByTestId(testId).stream()
+                    .filter(a -> !Boolean.TRUE.equals(a.getVoided()))
+                    .collect(Collectors.groupingBy(Attempt::getUserId, Collectors.counting()));
+            int most = tries.values().stream().mapToInt(Long::intValue).max().orElse(0);
+            t.setMaxAttempts(Math.max(t.getMaxAttempts() == null ? 1 : t.getMaxAttempts(), most + 1));
+            Paper.Config c = attemptService.configOf(t);
+            if (!c.bestAttempt()) {
+                t.setConfig(Json.write(new Paper.Config(c.syllabus(), c.allowedTools(), c.integrityRules(), c.passPercent(), "BEST",
+                        c.shuffleQuestions(), c.shuffleOptions(), c.strikeThreshold(), c.autoSubmitOnStrikes(),
+                        c.showSolutions(), c.floorAtZero(), c.sections(), c.autoSubmitAfter(), c.camera())));
+            }
+        }
+        t.setStatus("PUBLISHED");
+        t.setClosedAt(null);
+        t.setClosesAt(closesAt);
         return tests.save(t);
     }
 

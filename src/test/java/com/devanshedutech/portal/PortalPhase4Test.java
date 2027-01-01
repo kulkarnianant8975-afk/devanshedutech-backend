@@ -23,6 +23,7 @@ import com.devanshedutech.portal.repo.StaffScopeRepository;
 import com.devanshedutech.portal.service.Analytics;
 import com.devanshedutech.portal.service.AttemptService;
 import com.devanshedutech.portal.service.Json;
+import com.devanshedutech.portal.service.Leaderboards;
 import com.devanshedutech.portal.service.Notifier;
 import com.devanshedutech.portal.service.PortalAccess;
 import com.devanshedutech.portal.service.PortalProblem;
@@ -81,6 +82,7 @@ class PortalPhase4Test {
     @Autowired StudentAccounts accounts;
     @Autowired TestBuilder builder;
     @Autowired TestOperations operations;
+    @Autowired Leaderboards leaderboards;
     @Autowired AttemptService attemptService;
     @Autowired StudentViews views;
     @Autowired StudentExtras extras;
@@ -742,5 +744,53 @@ class PortalPhase4Test {
         Authentication outsider = staff(Role.INSTRUCTOR);
         assertThrows(ResponseStatusException.class, () -> staffApi.addStudent(
                 new StaffInsightsController.DirectStudent("Nope", null, "nope@example.com", course.getId(), null, null, null, null), outsider, req));
+    }
+
+    // ------------------------------------------------------------------ opening a closed test again
+
+    @Test
+    @DisplayName("a closed exam is opened again: those who missed it write it; those who wrote it need 'everyone' for one more try, and the better mark counts")
+    void openedAgain() {
+        User asha = newStudent("Asha");
+        User bala = newStudent("Bala");
+        Question q1 = choice("Lists", "Lists", "b", null);
+        Assessment t = openTest("Again", "STANDARD", List.of(section("A", null, q1)));
+        Attempt first = sit(asha, t, pick(q1, 1, "a"));                  // wrong: 0 of 4
+        assertEquals(0.0, first.getScore());
+
+        assertThrows(ResponseStatusException.class, () -> operations.reopen(t.getId(), clock.instant().plus(Duration.ofDays(1)), false),
+                "a test that is still open is not opened again");
+
+        clock.advance(Duration.ofHours(7));                               // its closing time has passed
+        assertThrows(RuntimeException.class, () -> attemptService.start(bala, t.getId(), false), "closed: Bala missed it");
+        assertThrows(ResponseStatusException.class, () -> operations.reopen(t.getId(), null, false), "an exam needs a closing time");
+        assertThrows(ResponseStatusException.class, () -> operations.reopen(t.getId(), clock.instant().minusSeconds(5), false), "not in the past");
+
+        Instant until = clock.instant().plus(Duration.ofDays(1));
+        Assessment open = operations.reopen(t.getId(), until, false);
+        assertEquals("PUBLISHED", open.getStatus());
+        assertEquals(until, open.getClosesAt());
+        assertEquals(1, open.getMaxAttempts(), "one try each, as before");
+        assertFalse(open.isClosed(clock.instant()));
+        assertThrows(RuntimeException.class, () -> attemptService.start(asha, t.getId(), false), "Asha has written it: no second try");
+        assertEquals(4.0, sit(bala, t, pick(q1, 1, "b")).getScore(), "Bala, who missed it, writes it now");
+        assertEquals(0.0, attemptService.requireOwn(asha, first.getId()).getScore(), "Asha's marks are as they were");
+
+        // Closed with the button this time, then opened for everyone.
+        operations.close(t.getId());
+        assertThrows(RuntimeException.class, () -> attemptService.start(asha, t.getId(), false));
+        Assessment again = operations.reopen(t.getId(), clock.instant().plus(Duration.ofDays(2)), true);
+        assertEquals("PUBLISHED", again.getStatus());
+        assertNull(again.getClosedAt());
+        assertEquals(2, again.getMaxAttempts(), "one more try than anybody has used");
+        assertTrue(builder.configOf(again).bestAttempt(), "the better of a student's marks counts");
+        assertEquals(1, builder.configOf(again).sectionsOrEmpty().size(), "the paper itself is untouched");
+
+        Attempt second = sit(asha, t, pick(q1, 1, "b"));                 // right: 4 of 4
+        assertEquals(4.0, second.getScore());
+        Attempt counts = leaderboards.rankedAttempt(again, attemptRepo.findByTestId(t.getId()).stream()
+                .filter(a -> a.getUserId().equals(asha.getId())).toList());
+        assertEquals(second.getId(), counts.getId(), "the better attempt is the one that is ranked");
+        assertThrows(RuntimeException.class, () -> attemptService.start(asha, t.getId(), false), "two tries, both used");
     }
 }

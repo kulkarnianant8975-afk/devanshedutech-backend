@@ -593,6 +593,35 @@ public class StaffController {
         return testView(operations.close(id), true);
     }
 
+    /** How many students have this test, and how many of them have written it: shown before it is opened again. */
+    @GetMapping("/tests/{id}/reach")
+    public Map<String, Object> reach(@PathVariable String id, Authentication auth) {
+        Assessment t = testFor(auth, Permission.ASSESSMENT_VIEW, id);
+        String batchId = seriesRepo.findById(t.getSeriesId()).map(TestSeries::getBatchId).orElse(null);
+        Set<String> has = enrolments.findByCourseId(t.getCourseId()).stream()
+                .filter(e -> "ACTIVE".equals(e.getStatus()) && (batchId == null || batchId.equals(e.getBatchId())))
+                .map(Enrolment::getUserId).collect(Collectors.toSet());
+        Set<String> wrote = attempts.findByTestId(id).stream().filter(a -> !Boolean.TRUE.equals(a.getVoided()))
+                .map(Attempt::getUserId).collect(Collectors.toSet());
+        long wroteAndHas = wrote.stream().filter(has::contains).count();
+        return obj("students", has.size(), "wrote", wroteAndHas, "notYet", has.size() - wroteAndHas,
+                "batch", batchId == null ? null : batches.findById(batchId).map(Batch::getName).orElse(null));
+    }
+
+    public record ReopenRequest(Instant closesAt, Boolean everyone) {}
+
+    /** Opens a closed test again, for the students who missed it or for everyone. */
+    @PostMapping("/tests/{id}/reopen")
+    public Map<String, Object> reopen(@PathVariable String id, @RequestBody ReopenRequest body, Authentication auth, HttpServletRequest request) {
+        Assessment t = testFor(auth, Permission.ASSESSMENT_MANAGE, id);
+        boolean everyone = Boolean.TRUE.equals(body.everyone());
+        Assessment opened = operations.reopen(id, body.closesAt(), everyone);
+        log(access.requireStaff(auth, Permission.ASSESSMENT_MANAGE), "TEST_OPENED_AGAIN", "TEST", id, t.getTitle()
+                + (opened.getClosesAt() == null ? "" : ", until " + opened.getClosesAt())
+                + (everyone ? ", one more try for those who wrote it" : ", for those who have not written it"), request);
+        return testView(opened, true);
+    }
+
     @PostMapping("/tests/{id}/release")
     public Map<String, Object> release(@PathVariable String id, Authentication auth, HttpServletRequest request) {
         Assessment t = testFor(auth, Permission.ASSESSMENT_MANAGE, id);
