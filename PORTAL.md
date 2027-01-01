@@ -9,8 +9,8 @@ www.devanshedutech.com with `PORTAL_ENABLED=true` and the front end built with
 
 | Piece | On the server (`/srv/devanshedutech`) | Undo |
 |---|---|---|
-| Backend | image `devanshedutech-backend:20261228-portal15`, `BACKEND_TAG` in `.env` | `backups/pre-20261228-portal15/rollback.sh` (backend back to portal13 and front end to portal14; tests already given stay); `backups/pre-20261226-portal13/rollback.sh` (to portal12; not while an exam is open); `backups/pre-20261224-portal4/rollback.sh` (two back); `backups/pre-20261224-portal3/rollback.sh` (two back); `backups/pre-20261224-portal2/rollback.sh` (back to the first portal release); `backups/pre-20261224-portal/rollback.sh` (back to before the portal) |
-| Front end | `frontend/releases/20261229-portal16` (front end only: the 7-day demo price shown as ₹999, `src/config/demoOffer.ts`; backend stays portal15) | `backups/pre-20261229-portal16/rollback.sh` (front end back to portal15); `backups/pre-20261228-portal15/rollback.sh` (with the backend, see above); `backups/pre-20261228-portal14/rollback.sh` (front end back to portal13); otherwise the same scripts; `backups/pre-fe-20261224-portal/rollback.sh` for before the portal |
+| Backend | image `devanshedutech-backend:20270101-portal17`, `BACKEND_TAG` in `.env` | `backups/pre-20270101-portal17/rollback.sh` (backend back to portal15 and front end to portal16; tests opened again stay open until their closing time); `backups/pre-20261228-portal15/rollback.sh` (backend back to portal13 and front end to portal14; tests already given stay); `backups/pre-20261226-portal13/rollback.sh` (to portal12; not while an exam is open); `backups/pre-20261224-portal4/rollback.sh` (two back); `backups/pre-20261224-portal3/rollback.sh` (two back); `backups/pre-20261224-portal2/rollback.sh` (back to the first portal release); `backups/pre-20261224-portal/rollback.sh` (back to before the portal) |
+| Front end | `frontend/releases/20270101-portal17` ("Open it again"; it also carries portal16's ₹999 demo price, `src/config/demoOffer.ts`) | `backups/pre-20270101-portal17/rollback.sh` (with the backend, see above); `backups/pre-20261229-portal16/rollback.sh` (front end back to portal15); `backups/pre-20261228-portal15/rollback.sh` (with the backend, see above); `backups/pre-20261228-portal14/rollback.sh` (front end back to portal13); otherwise the same scripts; `backups/pre-fe-20261224-portal/rollback.sh` for before the portal |
 | Runner | `runner/` (compose project `devansh-runner`, with `docker-compose.server.yml`) | `docker compose -f docker-compose.yml -f docker-compose.server.yml down` there |
 | Database | 23 `portal_*` tables added (files handed in and camera photos live in the `media` volume under `portal-work/` and `portal-camera/`, not in the database dump); dumps from before each release in `backups/pre-20261224-portal*/database.dump` | `deploy/portal-drop.sql` |
 
@@ -389,8 +389,9 @@ wise, also from the student side."
 - [x] Student's result page: the same layout; ranks and topics moved below the answers
 - [x] 608 backend / 208 front-end tests; checked in a browser at desktop and phone width
 
-Release portal17 (built 2027-01-01; see "What is live" for whether it is deployed): **Open it
-again**. A closed test can be opened again from its row in the Tests list, from its own page, and
+Release portal17, live since 2027-01-01 about 13:00 (nobody was sitting a test, database backed
+up first, site, portal and admin answer, backend reaches the runner, 0 errors after start; not
+yet pressed on live by a signed-in person): **Open it again**. A closed test can be opened again from its row in the Tests list, from its own page, and
 from "Give to more students" (a batch that already has the test, closed, is listed there with the
 button: that is where the owner got stuck wanting to run the B-50 exam again). The teacher picks
 until when, and who can write: only the students who have not written it (tries stay as they
